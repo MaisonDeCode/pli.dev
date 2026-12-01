@@ -7,3 +7,5 @@ export const PLI_BORDER = "PliBorder";
 export const PLI_STAMP = "PliStamp";
 /** What a signature was made from (strokes, typed text, font, colour), so it can be edited again. */
 export const PLI_SIGNATURE = "PliSignature";
+/** Which parts of a free text box are bold, italic, underlined or struck through, so it can be edited again as it was. */
+export const PLI_RICH = "PliRich";

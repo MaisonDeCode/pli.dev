@@ -38,7 +38,7 @@ const remount = async (session: Session, o: Parameters<typeof mount>[0] = {}) =>
   await mount({ ...o, session });
 };
 
-describe("the properties panel opens only when it has something to show", () => {
+describe("the properties panel is opened by the person, never by something done on the page", () => {
   it("is not there with nothing selected, and the sidebar is", async () => {
     await mount();
     expect(panel()).toBeNull();
@@ -47,9 +47,22 @@ describe("the properties panel opens only when it has something to show", () => 
     expect(toggle().getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("is a sibling after the page area in the body, never inside or over the sidebar", async () => {
+  it("stays closed when an annotation is added or selected; a dot on the button says it has something to show", async () => {
     const session = await mount();
     await addRect(session);
+    expect(panel()).toBeNull();
+    expect(toggle().hasAttribute("data-hint")).toBe(true);
+    await deselect(session);
+    expect(toggle().hasAttribute("data-hint")).toBe(false);
+    await run(() => setSelection(session, { annots: [session.doc.pages[0]!.annots[0]!.id] }));
+    expect(panel()).toBeNull();
+    expect(q(".pli-pdf").hasAttribute("data-panel")).toBe(false);
+  });
+
+  it("once opened, is a sibling after the page area in the body, never inside or over the sidebar", async () => {
+    const session = await mount();
+    await addRect(session);
+    await click(toggle());
     const body = q(".pli-pdf-body");
     const kids = [...body.children].map((c) => c.className.split(" ")[0]);
     expect(kids).toEqual(["pli-pdf-sidebar", "pli-pdf-main", "pli-pdf-right"]);
@@ -66,16 +79,15 @@ describe("the properties panel opens only when it has something to show", () => 
     expect(q(".pli-pdf").hasAttribute("data-panel")).toBe(true);
   });
 
-  it("opens when an annotation is selected and closes when nothing is selected, and the sidebar's tabs work with it open", async () => {
+  it("follows the selection while it is open, and the sidebar's tabs work with it open", async () => {
     const session = await mount();
+    await click(toggle());
     await addRect(session);
-    expect(panel()).not.toBeNull();
     expect(q(".pli-pdf-props-title", panel()!).textContent).toBe("Rectangle");
     expect(toggle().getAttribute("aria-pressed")).toBe("true");
     await deselect(session);
-    expect(panel()).toBeNull();
+    expect(panel()!.textContent).toContain("Nothing selected");
     await addRect(session, 1);
-    expect(panel()).not.toBeNull();
     const tabs = qa("[role=tab]", sidebar()!);
     expect(tabs.map((t) => t.id)).toEqual(["pli-pdf-tab-thumbnails", "pli-pdf-tab-outline", "pli-pdf-tab-comments", "pli-pdf-tab-annotations", "pli-pdf-tab-edits"]);
     await click(q("#pli-pdf-tab-outline"));
@@ -86,6 +98,15 @@ describe("the properties panel opens only when it has something to show", () => 
     expect(panel()).not.toBeNull();
   });
 
+  it("is reached from the small bar over a selected annotation", async () => {
+    const session = await mount();
+    await addRect(session);
+    await flush();
+    await click(byLabel("All properties", document));
+    expect(panel()).not.toBeNull();
+    expect(q(".pli-pdf-props-title", panel()!).textContent).toBe("Rectangle");
+  });
+
   it("is not opened by a drawing tool: the page stays clear until the Properties button is pressed, and then shows the tool's style", async () => {
     await mount();
     await click(byLabel("Pen"));
@@ -94,54 +115,48 @@ describe("the properties panel opens only when it has something to show", () => 
     expect(q(".pli-pdf-props-title", panel()!).textContent).toBe("Pen tool");
   });
 
-  it("opens for a form field in Prepare form, and not for the form with nothing selected", async () => {
+  it("stays closed while a form field is made in Prepare form, and the form bar's button opens it", async () => {
     await mountEditor(fixture("forms-basic"));
     await togglePrepareForm();
-    expect(panel()).toBeNull();
     await click(toolButton("Text field"));
     await drag([212, 152], [288, 176]);
+    expect(panel()).toBeNull();
+    await click(toolButton("Field properties"));
     expect(panel()).not.toBeNull();
     expect(q(".pli-form-props", panel()!)).not.toBeNull();
-    // Done puts Prepare form away: nothing of it is left to show
-    await click([...qa("button", q(".pli-pdf-designbar"))].find((b) => b.textContent === "Done"));
-    expect(panel()).toBeNull();
   });
 
-  it("opens for a text or picture edit, and not for the tool with nothing selected", async () => {
+  it("stays closed while text or a picture of the page is edited", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
-    expect(panel()).toBeNull();
     const r = await runOf(session, "Quarterly report");
     await tap(centre(r.box));
     await flush();
-    expect(panel()).not.toBeNull();
+    expect(panel()).toBeNull();
+    await click(toggle());
     expect(q(".pli-edit-props", panel()!)).not.toBeNull();
   });
 
-  it("has a close button; closed while something is selected it stays closed until something else is selected", async () => {
+  it("has a close button, and once closed it stays closed whatever is selected", async () => {
     const session = await mount();
     await addRect(session);
+    await click(toggle());
     const close = byLabel("Close properties", panel()!);
     expect(close.tagName).toBe("BUTTON");
     await click(close);
     expect(panel()).toBeNull();
     expect(toggle().getAttribute("aria-pressed")).toBe("false");
-    // a change to the selected annotation does not bring it back
     await run(() => session.annots.update(session.selection.annots[0]!, { opacity: 0.5 } as never));
-    expect(panel()).toBeNull();
-    // a new selection does
     await addRect(session, 1);
-    expect(panel()).not.toBeNull();
-    // ... and so does selecting the same thing again after nothing was selected
-    await click(byLabel("Close properties", panel()!));
     await deselect(session);
     await run(() => setSelection(session, { annots: [session.doc.pages[0]!.annots[1]!.id] }));
-    expect(panel()).not.toBeNull();
+    expect(panel()).toBeNull();
   });
 
   it("closes with Escape while focus is inside it, and not with Escape elsewhere", async () => {
     const session = await mount();
     await addRect(session);
+    await click(toggle());
     const inside = byLabel("Close properties", panel()!);
     inside.focus();
     await key(inside, "Escape");
@@ -199,6 +214,7 @@ describe("the properties panel opens only when it has something to show", () => 
   it("remembers what the person chose for the session: closed stays closed, opened stays open, across a mount", async () => {
     const session = await mount();
     await addRect(session);
+    await click(toggle());
     await click(byLabel("Close properties", panel()!));
     expect(panel()).toBeNull();
     await remount(session);
@@ -223,6 +239,7 @@ describe("the properties panel opens only when it has something to show", () => 
     try {
       const session = await mount();
       await addRect(session);
+      await click(toggle());
       expect(panel()).not.toBeNull();
       await click(byLabel("Close properties", panel()!));
       expect(panel()).toBeNull();
@@ -257,19 +274,17 @@ describe("the properties panel opens only when it has something to show", () => 
     expect(sidebar()).toBeNull();
   });
 
-  it("follows `rightPanelKey` for a host's panel: it opens when the key appears and a dot marks the button while it waits", async () => {
+  it("`rightPanelKey` of a host's panel puts a dot on the button, and does not open it", async () => {
     const session = testSession({ pages: 1 });
     const view = (k: string | null) => <PliPdf session={session} renderer={fakeRenderer({ pages: 1 })} viewport={viewport} rightPanel={<p>mine</p>} rightPanelKey={k} />;
     await render(view(null));
     await flush();
     expect(panel()).toBeNull();
-    await render(view("a"));
-    expect(panel()).not.toBeNull();
-    await click(byLabel("Close properties"));
+    expect(toggle().hasAttribute("data-hint")).toBe(false);
     await render(view("a"));
     expect(panel()).toBeNull();
     expect(toggle().hasAttribute("data-hint")).toBe(true);
-    await render(view("b"));
+    await click(toggle());
     expect(panel()).not.toBeNull();
     expect(toggle().hasAttribute("data-hint")).toBe(false);
   });
@@ -471,17 +486,17 @@ describe("shell state", () => {
     expect(shellOf(a)).not.toBe(shellOf(testSession({ pages: 1 })));
   });
 
-  it("opens by itself only in a wide viewer, stays closed for what it was closed for, and opens when asked", () => {
+  it("opens by itself only for a panel that always has something to show; otherwise only when asked", () => {
     const s = shellOf(testSession({ pages: 1 }));
     expect(s.panelOpen(null, "wide")).toBe(false);
-    expect(s.panelOpen("a", "wide")).toBe(true);
-    expect(s.panelOpen("a", "narrow")).toBe(false);
-    s.closePanel("a");
     expect(s.panelOpen("a", "wide")).toBe(false);
-    expect(s.panelOpen("b", "wide")).toBe(true);
-    s.forgetClosed();
-    expect(s.panelOpen("a", "wide")).toBe(true);
+    expect(s.panelOpen("*", "wide")).toBe(true);
+    expect(s.panelOpen("*", "narrow")).toBe(false);
+    s.closePanel("*");
+    expect(s.panelOpen("*", "wide")).toBe(false);
     s.openPanel();
     expect(s.panelOpen(null, "narrow")).toBe(true);
+    s.closePanel("a");
+    expect(s.panelOpen("a", "wide")).toBe(false);
   });
 });

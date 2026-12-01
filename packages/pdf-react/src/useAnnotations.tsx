@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useMemo, useSyncExternalStore, type DragEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { PdfSession } from "@pli.dev/pdf";
 import { PliPdf, type PliPdfHandle, type PliPdfProps } from "./PliPdf";
-import { AnnotationLayer, BlendLayer } from "./AnnotationLayer";
+import { AnnotationLayer, BlendLayer, ThumbAnnots, ThumbHighlights } from "./AnnotationLayer";
 import { AnnotController, presenceFromPeers, type AnnotControllerOptions, type PresenceInfo } from "./annotController";
 import { useRoomPeers } from "./collab";
 import { useSessionRevision } from "./hooks";
@@ -21,6 +21,7 @@ import { TextEditor } from "./TextEditor";
 import { screenToPage } from "./geometry";
 import type { PageContext, PdfPanel, PdfTool, PdfViewContext } from "./extensions";
 import { PdfIcons } from "./icons";
+import { isEditable } from "./editable";
 
 export interface AnnotationKitOptions extends Omit<AnnotControllerOptions, "session"> {
   /** The viewer is read-only: no ribbon or properties; the Comments and Annotations tabs stay. */
@@ -41,6 +42,9 @@ export interface AnnotationKit {
     pageOverlay: (ctx: PageContext) => ReactNode;
     pageOverlayDom: (ctx: PageContext) => ReactNode;
     pageOverlayBlend: (ctx: PageContext) => ReactNode;
+    /** The annotations and highlights on the thumbnails. */
+    thumbnailOverlay: (ctx: PageContext) => ReactNode;
+    thumbnailOverlayBlend: (ctx: PageContext) => ReactNode;
     ribbon: (ctx: PdfViewContext) => ReactNode;
     /** What the tools add to the menus (Insert, Edit, View, Format, Tools): the `menus` prop of the viewer. */
     menus: (base: PdfMenus, ctx: PdfViewContext) => PdfMenus;
@@ -52,7 +56,7 @@ export interface AnnotationKit {
     findActions: (find: FindState, ctx: PdfViewContext) => ReactNode;
     sidebar: PdfPanel[];
     rightPanel?: (ctx: PdfViewContext) => ReactNode;
-    /** What the properties panel would show (the selected annotations), or null: the viewer opens the panel when it changes. */
+    /** What the properties panel would show (the selected annotations), or null: the Properties button then shows a dot. */
     rightPanelKey?: string | null;
   };
   /** Keyboard shortcuts, paste and drop of pictures: put these on an element that contains the viewer. */
@@ -94,6 +98,8 @@ export function useAnnotationKit(session: PdfSession, options: Omit<AnnotationKi
   const panelKey = propertiesKey(controller);
   const tools = useMemo(() => createTools(controller), [controller]);
   const readOnly = !!options.readOnly;
+  // Made once for the controller: the rest of the props change with the tool and the selection, and a new function here would draw every thumbnail again.
+  const thumbnails = useMemo(() => ({ overlay: (ctx: PageContext) => <ThumbAnnots ctx={ctx} controller={controller} />, blend: (ctx: PageContext) => <ThumbHighlights ctx={ctx} /> }), [controller]);
 
   return useMemo<AnnotationKit>(() => {
     const c = controller;
@@ -110,6 +116,8 @@ export function useAnnotationKit(session: PdfSession, options: Omit<AnnotationKi
         pageOverlay: (ctx) => <AnnotationLayer ctx={ctx} controller={c} />,
         pageOverlayDom: (ctx) => <TextEditor ctx={ctx} c={c} />,
         pageOverlayBlend: (ctx) => <BlendLayer ctx={ctx} controller={c} />,
+        thumbnailOverlay: thumbnails.overlay,
+        thumbnailOverlayBlend: thumbnails.blend,
         ribbon: (ctx: PdfViewContext) => <AnnotRibbon c={c} view={ctx} readOnly={readOnly} />,
         menus: (base) => (readOnly ? base : weaveMenus(base, mergeMenus({ Format: formatMenu(c, null) }, annotMenus(c)))),
         formatBar: () => (readOnly ? null : <FormatBar annot={c} edit={null} />),
@@ -126,7 +134,7 @@ export function useAnnotationKit(session: PdfSession, options: Omit<AnnotationKi
           }
         },
         onPaste: (e) => {
-          if (c.readOnly || (e.target instanceof HTMLElement && (/^(input|textarea)$/i.test(e.target.tagName) || e.target.isContentEditable))) return;
+          if (c.readOnly || (e.target instanceof HTMLElement && (/^(input|textarea)$/i.test(e.target.tagName) || isEditable(e.target)))) return;
           const file = [...(e.clipboardData?.files ?? [])].find(isPicture);
           if (!file) return;
           e.preventDefault();
@@ -147,7 +155,7 @@ export function useAnnotationKit(session: PdfSession, options: Omit<AnnotationKi
         },
       },
     };
-  }, [controller, tools, readOnly, options.properties, toolId, panelKey]);
+  }, [controller, tools, thumbnails, readOnly, options.properties, toolId, panelKey]);
 }
 
 /**
@@ -197,6 +205,8 @@ export const AnnotatedPdf = forwardRef<PliPdfHandle, AnnotatedPdfProps>(function
   const pageOverlay = both(k.pageOverlay, props.pageOverlay);
   const pageOverlayDom = both(k.pageOverlayDom, props.pageOverlayDom);
   const pageOverlayBlend = both(k.pageOverlayBlend, props.pageOverlayBlend);
+  const thumbnailOverlay = both(k.thumbnailOverlay, props.thumbnailOverlay);
+  const thumbnailOverlayBlend = both(k.thumbnailOverlayBlend, props.thumbnailOverlayBlend);
   const tools = useMemo(() => [...k.tools, ...(props.tools ?? [])], [k.tools, props.tools]);
   const sidebar = useMemo(() => [...k.sidebar, ...(props.sidebar ?? [])], [k.sidebar, props.sidebar]);
   return (
@@ -213,6 +223,8 @@ export const AnnotatedPdf = forwardRef<PliPdfHandle, AnnotatedPdfProps>(function
         pageOverlay={pageOverlay}
         pageOverlayDom={pageOverlayDom}
         pageOverlayBlend={pageOverlayBlend}
+        thumbnailOverlay={thumbnailOverlay}
+        thumbnailOverlayBlend={thumbnailOverlayBlend}
         ribbon={props.ribbon ?? k.ribbon}
         formatBar={props.formatBar ?? k.formatBar}
         menus={(base, ctx) => {

@@ -30,6 +30,8 @@ afterEach(() => {
   delete (Element.prototype as { requestFullscreen?: unknown }).requestFullscreen;
 });
 
+const EXPECTED_GROUPS = ["Viewer", "Pages and files", "Forms", "Text formatting", "Annotations", "Edit text and pictures"];
+
 describe("the menu bar", () => {
   it("has File, Edit, View, Insert, Format, Tools and Help, as the other editors have, above the toolbar", async () => {
     await mount(await openWords());
@@ -317,7 +319,7 @@ describe("the keyboard help", () => {
     await chooseMenu("Help", "Keyboard shortcuts");
     expect(q("dialog[open] .pli-dialog-title").textContent).toBe("Keyboard shortcuts");
     expect(groups()).toEqual(shortcutGroups().map((g) => g.group));
-    expect(groups()).toEqual(["Viewer", "Pages and files", "Forms", "Annotations", "Edit text and pictures"]);
+    expect(groups()).toEqual(EXPECTED_GROUPS);
     // every row of every group is in the dialog
     const rows = qa("dialog[open] .pli-pdf-shortcut-group tbody tr").length;
     expect(rows).toBe(shortcutGroups().reduce((n, g) => n + g.rows.length, 0));

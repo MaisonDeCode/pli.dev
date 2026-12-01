@@ -88,6 +88,21 @@ When the file is saved, the old letters are cut out as in redaction and the new 
 
 If the new text is wider than the old, its size is kept and the save says so. `fit: "shrink"` narrows it by up to 30 percent. `session.content.planText(run.id, text, options, fonts)` tells you all of this before you save.
 
+### Formatting part of a line
+
+`bold`, `italic`, `underline` and `strike` apply to all of the new text. `spans` says which parts differ, counting characters of the new text:
+
+```ts
+await session.content.replaceText(run!.id, "Total due on Friday", {
+  spans: [{ start: 13, end: 19, bold: true, underline: true }],   // "Friday"
+});
+```
+
+A mark left out of the options stays as the line has it. A span can also take a mark away (`{ start: 0, end: 5, bold: false }` in a line that is otherwise bold).
+
+- **Bold and italic** are written by choosing a font for each stretch, in the order above. The page's own font is used for the stretches whose weight and slant it already has. A stretch that is made bold or italic usually needs another font: the one in your `fonts`, or else the nearest standard font, and the save says which.
+- **Underline and strikethrough** are not something a PDF can say about text. The save draws a thin box under or through the letters, in their colour. Every reader shows it, but once the file is saved it is a drawing on the page: if you open the saved file and retype the line, the box stays where it is. The same is true of a line that was already underlined in your file.
+
 Some text cannot be edited faithfully, and `replaceText` refuses it: text in Type 3 fonts (letters drawn by small programs), invisible text layers (what editing could not show), and vertical writing. `session.content.editableRuns(pageId)` says which runs, and why.
 
 ## Find and replace
@@ -122,7 +137,7 @@ The new picture goes into the same box, kept in proportion and centred, or stret
 1. Mark. Choose the Redact tool (key X) and drag a box over what must go, or select text and choose **Mark selected text** in the ribbon's Redaction menu. The mark is a `redact` annotation, drawn as a box with the fill colour and an optional text over it ("REDACTED"; set both in the properties panel). Marks can be moved, resized and deleted like any annotation, and the menu's badge counts them.
 2. Mark every match. Open the find bar (Ctrl or ⌘ with F), type the words, and press **Redact all matches** (the box icon next to Close). It marks every match in the whole file, with the find bar's Match case and Whole words switches, in one undo step, and then asks as in step 3. Cancel keeps the marks, so you can look at them and delete the ones you do not want.
 3. Apply. **Apply redactions…** (in the Redaction menu) opens a dialog that says how many marks on how many pages will be applied and that it cannot be undone once the file is saved. Confirming calls `session.content.applyRedactions()`: one undo step, and a message says how many notes and comments under the marks were removed too.
-4. Save. The content is cut when the file is saved, and the save writes a new file (a signed file loses its signature; the save warns). Download, Save a copy and Print do the same.
+4. Save. Until then the page and its thumbnail show the box the save will leave. The content is cut when the file is saved, and the save writes a new file (a signed file loses its signature; the save warns). Download, Save a copy and Print do the same.
 
 Removing the author and other identifying data (`scrub`) is in the Download dialog.
 
@@ -131,11 +146,11 @@ Removing the author and other identifying data (`scrub`) is in the Download dial
 Choose **Edit text and pictures** in the ribbon (key Q). A faint box appears round every piece of text and every picture of the page, and a stronger one under the pointer.
 
 - Text. Click a piece of text. An editor opens right on it, in the same font, size and colour, turned and zoomed with the page. Type the new text and press Enter (or click away) to keep it. Esc gives it up. An empty text removes the piece. The change is shown on the page at once (a white box over the old text and the new text on it, in the browser's version of the font), and is undone and redone like any change.
-- Font, size, colour. While the editor is open, or with the text selected, the text bar under the ribbon sets the font (with the families of the `fonts` prop), size, bold, italic and colour, and the panel on the right has **Shrink to fit**, which narrows text that is wider than the old by up to 30 percent. What you do not change stays as the page has it. **Keep the original text** takes the change away. (Underline, fill and alignment are not there: the text of a page is placed by the file.)
+- Formatting. While you type, [the formatting keys](/pdf/shortcuts/#formatting-text) and the **B**, **I**, **U** and **S** buttons of the text bar apply to the selected words, or to what you type next. With the line selected but not being typed in, they apply to all of it. Font (with the families of the `fonts` prop), size and colour are for the whole line. **Shrink to fit** in the bar narrows text that is wider than the old by up to 30 percent, and **Keep original** takes the change away. What you do not change stays as the page has it. There is no fill or alignment: the file says where the line starts.
 - Find and replace. Ctrl or ⌘ with H (or the replace button of the find bar) opens a **Replace with** row. **Replace** does the match the find bar is on. **Replace all** counts and asks first, and is one undo step. Matches that run across two pieces of text, or are in text that cannot be edited, are reported and left alone ([Toolbar and menus](/pdf/toolbar/#find-and-replace)).
 - Keyboard. Tab walks through the pieces of text and pictures of the page in reading order (each is a button with a name such as "Edit text: Invoice"), Enter or Space opens the editor on text or selects a picture, and Enter or Esc in the editor gives the focus back to the same piece.
 - Text that cannot be edited (Type 3 fonts, invisible text layers, vertical writing) has a grey box. Pointing at it or clicking it says why, and no editor opens.
-- Pictures. Click a picture. The panel offers **Replace picture…** (a PNG or JPEG file), **Delete picture**, and how the new one fits the old one's box: **Keep proportions** or **Stretch to fill**. The page shows the new picture, or an empty box, at once. **Keep the original** takes the change away.
+- Pictures. Click a picture. The text bar offers **Replace picture…** (a PNG or JPEG file), **Delete picture**, how the new one fits the old one's box (**Keep proportions** or **Stretch to fill**) and **Keep original**. The properties panel has the same, if you open it. The page and its thumbnail show the new picture, or an empty box, at once.
 - The Edits tab in the sidebar lists every change waiting for the save, with its page. Click one to go there; the bin button takes one back, and **Remove all edits** takes them all back in one undo step. Under a change the tab says what the save will warn about, before you save: that the new text is wider than the old, or that its font is not in the file and will be replaced by a standard one.
 - Saving. A file with edits is always written as a new file: the old text and pictures are cut out of the pages, which an update could not do. The editor says so once after the first save, and always in the Download dialog. A signed file loses its signature. The fonts the new text needs are fetched from the editor's `fonts` prop on every save, like those of text boxes.
 

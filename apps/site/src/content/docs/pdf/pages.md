@@ -118,6 +118,8 @@ session.outline.remove(part, { promote: true });                   // its childr
 
 The thumbnails in the sidebar, the **Organise pages** view and the outline tab make up the page tools. They are part of [`PdfEditor`](/pdf/ready-made-ui/) and of `PliPdf` (turn them off with `pageTools={false}`). They call the commands above, so everything is undoable and saved like any other change.
 
+Thumbnails show each page as it is now, with its annotations, text and picture changes, redactions and form values ([what a thumbnail shows](/pdf/viewing/#thumbnails)).
+
 **Selecting.** Click a page to go to it, Shift-click for a range, Ctrl or Cmd with click to add or take away one, Ctrl or Cmd with A for all. The selection is `session.selection.pages` and comes back with undo.
 
 **Changing pages.** The bar above the thumbnails (and the page menu: right click, the menu key, or the "more" button) works on the selected pages: turn either way, delete, duplicate, insert a blank page before or after (the size of its neighbour), insert pages from a PDF or pictures, move to a chosen place, extract, split and page labels.

@@ -19,10 +19,11 @@ const bar = () => q(".pli-pdf-formatbar", host);
 const stroke = { color: "#000000", width: 2 };
 const scroller = () => q(".pli-pdf-scroller");
 
-async function select(annot: Record<string, unknown>, opts: Parameters<typeof mount>[0] = {}) {
+async function select(annot: Record<string, unknown>, opts: Parameters<typeof mount>[0] = {}, panel = true) {
   const m = await mount(opts);
   const id = await run(() => m.session.annots.add(P0, annot as never));
   await flush();
+  if (panel) await openProperties();
   return { ...m, id };
 }
 
@@ -147,6 +148,7 @@ describe("properties of a selection", () => {
 
   it("locks, shows who and when, orders, duplicates and deletes", async () => {
     const m = await mount({ user: { id: "u1", name: "Ana Reyes" } });
+    await openProperties();
     const [a, b] = await run(() => [0, 1].map((i) => m.session.annots.add(P0, { type: "square", rect: { x: 100 + i * 20, y: 100, w: 100, h: 60 }, stroke, modified: new Date(2026, 5, 1, 9, 30).getTime(), author: "u1", authorName: "Ana Reyes" } as never, { select: false })));
     await run(() => m.c().select([a!]));
     await flush();
@@ -169,6 +171,7 @@ describe("properties of a selection", () => {
 
   it("shows only what every selected annotation has, and Mixed where they differ", async () => {
     const m = await mount();
+    await openProperties();
     const [a, b] = await run(() => [
       m.session.annots.add(P0, { type: "square", rect: { x: 100, y: 100, w: 50, h: 50 }, stroke: { color: "#000000", width: 2 }, opacity: 0.5 } as never, { select: false }),
       m.session.annots.add(P0, { type: "line", from: [100, 300], to: [200, 300], stroke: { color: "#ff0000", width: 4 } } as never, { select: false }),
@@ -215,7 +218,7 @@ describe("properties of a selection", () => {
 
 describe("compact bar over a selection", () => {
   it("changes the colour, comments, duplicates and deletes without the panel", async () => {
-    const m = await select({ type: "square", rect: { x: 100, y: 100, w: 100, h: 60 }, stroke }, { kit: { properties: false } });
+    const m = await select({ type: "square", rect: { x: 100, y: 100, w: 100, h: 60 }, stroke }, { kit: { properties: false } }, false);
     const bar = q("[role=toolbar][aria-label='Rectangle actions']", host);
     expect(document.querySelector(".pli-pdf-props")).toBeNull();
     await click(byLabel("#7cdc5b", bar));
@@ -265,7 +268,7 @@ describe("AnnotatedPdf", () => {
     // annotations made through it carry the user
     await click(byLabel("Text box", host));
     await tap([100, 100]);
-    expect(q("textarea.pli-pdf-text-editor")).toBeTruthy();
+    expect(q(".pli-pdf-text-editor")).toBeTruthy();
   });
 
   it("is the plain viewer's props when read-only: no ribbon, no panel, the tabs stay", async () => {

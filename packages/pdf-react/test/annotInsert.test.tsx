@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { StorageClient, type StorageAdapter } from "@pli.dev/core";
-import { annots, byLabel, click, clientOf, drag, fire, flush, host, key, mount, pointer, q, qa, run, setValue, tap, tool, useAnnotHost } from "./annotHarness";
+import { annots, byLabel, click, clientOf, drag, fire, flush, host, key, mount, pointer, q, qa, run, setValue, tap, tool, useAnnotHost, openProperties } from "./annotHarness";
 import { dataUriBytes, imageSizeOf, loadSignatures, normaliseStrokes, scaleStrokes, trimBounds, whiteToTransparent } from "../src/signatures";
 import { cleanUrl } from "../src/AnnotPopovers";
 
@@ -409,6 +409,7 @@ describe("links", () => {
     const m = await mount();
     const id = await run(() => m.session.annots.add(P0, { type: "link", rect: { x: 100, y: 100, w: 100, h: 20 }, uri: "https://example.com" } as never));
     await flush();
+    await openProperties();
     const props = q(".pli-pdf-props", host);
     expect(props.textContent).toContain("https://example.com");
     await click(button("https://example.com", props));

@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import type { PageEdit } from "@pli.dev/pdf";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { textSegments, type PageEdit, type RichText } from "@pli.dev/pdf";
 import { useStacks } from "./AnnotationLayer";
-import type { EditController } from "./editController";
+import { editText, styleOfEdit, type EditController } from "./editController";
+import { decoration, fileKey } from "./richEdit";
+import { RichTextField } from "./RichTextField";
 import { grow, shrinkScale, type EditImage, type EditRun, type PageContent } from "./editGeometry";
 import type { PageContext } from "./extensions";
 import { textWidth } from "./PageView";
@@ -21,45 +23,84 @@ type ImageEdit = Extract<PageEdit, { type: "image" }>;
 const WHITE = "#ffffff";
 const NOTHING: PageContent = { runs: [], images: [] };
 
+/** How wide a text with formatted parts is, near enough: bold letters are a little wider. */
+function richWidth(value: RichText, size: number): number {
+  const segments = textSegments(value.text, value.base, value.spans);
+  return segments.reduce((sum, s) => sum + textWidth(s.text, size) * (s.bold ? 1.06 : 1), 0);
+}
+
 /** The new text of a run, drawn at the old one's baseline. */
-function NewText({ run, text, looks, stacks, scale }: { run: EditRun; text: string; looks: ReturnType<EditController["looks"]>; stacks: (f: string) => string; scale: number }) {
-  if (text === "") return null;
-  const squeeze = looks.fit === "shrink" ? shrinkScale(textWidth(text, looks.size), run.length) : 1;
+function NewText({ run, value, looks, stacks, scale, still }: { run: EditRun; value: RichText; looks: ReturnType<EditController["looks"]>; stacks: (f: string) => string; scale: number; still?: boolean }) {
+  if (value.text === "") return null;
+  const squeeze = looks.fit === "shrink" ? shrinkScale(richWidth(value, looks.size), run.length) : 1;
   const [x, y] = run.origin;
   return (
     <text
-      className="pli-edit-new"
+      className={still ? "pli-pdf-thumb-new" : "pli-edit-new"}
       transform={`translate(${x} ${y})${run.angle ? ` rotate(${Math.round(run.angle * 100) / 100})` : ""}${squeeze !== 1 ? ` scale(${Math.round(squeeze * 1000) / 1000} 1)` : ""}`}
       x={0}
       y={0}
       fill={looks.color}
       fontFamily={stacks(looks.family)}
       fontSize={looks.size}
-      fontWeight={looks.bold ? 700 : 400}
-      fontStyle={looks.italic ? "italic" : "normal"}
       style={{ whiteSpace: "pre" }}
       data-scale={scale}
     >
-      {text}
+      {textSegments(value.text, value.base, value.spans).map((s) => (
+        <tspan key={s.start} fontWeight={s.bold ? 700 : 400} fontStyle={s.italic ? "italic" : "normal"} textDecoration={decoration(s)}>
+          {s.text}
+        </tspan>
+      ))}
     </text>
   );
 }
 
-function PicturePreview({ edit, image }: { edit: ImageEdit; image: EditImage }) {
+function PicturePreview({ edit, image, still }: { edit: ImageEdit; image: EditImage; still?: boolean }) {
   const b = image.box;
   return (
-    <g className="pli-edit-picture" data-edit={edit.id}>
+    <g className={still ? "pli-pdf-thumb-picture" : "pli-edit-picture"} data-edit={still ? undefined : edit.id} data-thumb-edit={still ? edit.id : undefined}>
       <rect x={b.x} y={b.y} width={b.w} height={b.h} fill={WHITE} />
       {edit.picture && <image href={edit.picture.src} x={b.x} y={b.y} width={b.w} height={b.h} preserveAspectRatio={edit.fit === "stretch" ? "none" : "xMidYMid meet"} />}
     </g>
   );
 }
 
+type Change = TextEdit | ImageEdit;
+
+const changesOf = (edits: readonly PageEdit[] | undefined): Change[] => (edits ?? []).filter((e): e is Change => e.type === "text" || e.type === "image");
+
+/** The families the new text of a page is set in. */
+const familiesOf = (edits: readonly Change[], content: PageContent): string[] =>
+  edits.flatMap((e) => {
+    if (e.type !== "text") return [];
+    const family = e.family ?? content.runs.find((r) => r.id === e.run)?.font.family;
+    return family ? [family] : [];
+  });
+
+/** The changes of a page as they will look. `still` is for a thumbnail: no marks to find them by. */
+function Changes({ edits, content, c, stacks, scale, skipRun, still }: { edits: readonly Change[]; content: PageContent; c: EditController; stacks: (f: string) => string; scale: number; skipRun?: string | null; still?: boolean }) {
+  return edits.map((e) => {
+    if (e.type === "image") {
+      const image = content.images.find((i) => i.id === e.target);
+      return image ? <PicturePreview key={e.id} edit={e} image={image} still={still} /> : null;
+    }
+    const run = content.runs.find((r) => r.id === e.run);
+    if (!run || run.id === skipRun) return null;
+    const b = grow(run.box, 1);
+    return (
+      <g key={e.id} className={still ? "pli-pdf-thumb-text" : "pli-edit-text"} data-edit={still ? undefined : e.id} data-thumb-edit={still ? e.id : undefined}>
+        <rect x={b.x} y={b.y} width={b.w} height={b.h} fill={WHITE} />
+        <NewText run={run} value={editText(run, e.text, styleOfEdit(e))} looks={c.looks(run, e)} stacks={stacks} scale={scale} still={still} />
+      </g>
+    );
+  });
+}
+
 /** The changes waiting for the save, drawn on the page they belong to. */
 export function EditPreviewLayer({ ctx, c }: { ctx: PageContext; c: EditController }): ReactNode {
   useStore(c);
   const page = ctx.session.doc.pages.find((p) => p.id === ctx.page.id) ?? ctx.page;
-  const edits = (page.edits ?? []).filter((e): e is TextEdit | ImageEdit => e.type === "text" || e.type === "image");
+  const edits = changesOf(page.edits);
   const pending = edits.length > 0;
   useEffect(() => {
     if (pending) c.load(page.id);
@@ -67,35 +108,27 @@ export function EditPreviewLayer({ ctx, c }: { ctx: PageContext; c: EditControll
   // Pages nobody edited are not read for this.
   const content = pending ? c.content(page.id) : NOTHING;
   const editingRun = c.editing?.page === page.id ? c.editing.run.id : null;
-  const texts = edits.filter((e): e is TextEdit => e.type === "text");
-  const stacks = useStacks(
-    c.options.fonts,
-    texts.flatMap((e) => {
-      const run = content.runs.find((r) => r.id === e.run);
-      const family = e.family ?? run?.font.family;
-      return family ? [family] : [];
-    }),
-  );
+  const stacks = useStacks(c.options.fonts, familiesOf(edits, content));
   if (!pending) return null;
   return (
     <g className="pli-edit-preview" data-page={page.id}>
-      {edits.map((e) => {
-        if (e.type === "image") {
-          const image = content.images.find((i) => i.id === e.target);
-          return image ? <PicturePreview key={e.id} edit={e} image={image} /> : null;
-        }
-        const run = content.runs.find((r) => r.id === e.run);
-        if (!run || run.id === editingRun) return null;
-        const b = grow(run.box, 1);
-        return (
-          <g key={e.id} className="pli-edit-text" data-edit={e.id}>
-            <rect x={b.x} y={b.y} width={b.w} height={b.h} fill={WHITE} />
-            <NewText run={run} text={e.text} looks={c.looks(run, e)} stacks={stacks} scale={ctx.scale} />
-          </g>
-        );
-      })}
+      <Changes edits={edits} content={content} c={c} stacks={stacks} scale={ctx.scale} skipRun={editingRun} />
     </g>
   );
+}
+
+/** The same changes on a thumbnail. It redraws when its page's changes or what was read of the page does, not on every move. */
+export function ThumbEdits({ ctx, c }: { ctx: PageContext; c: EditController }): ReactNode {
+  const { page } = ctx;
+  const edits = changesOf(page.edits);
+  const pending = edits.length > 0;
+  const read = () => (pending ? c.peek(page.id) : NOTHING);
+  const content = useSyncExternalStore(c.subscribe, read, read);
+  useEffect(() => {
+    if (pending) c.load(page.id);
+  }, [c, page.id, pending]);
+  const stacks = useStacks(c.options.fonts, familiesOf(edits, content));
+  return pending ? <Changes edits={edits} content={content} c={c} stacks={stacks} scale={ctx.scale} still /> : null;
 }
 
 /** Boxes round what the tool can change: faint for everything, strong under the pointer, grey when it cannot be edited. */
@@ -217,15 +250,7 @@ function KeyboardTargets({ ctx, c }: { ctx: PageContext; c: EditController }): R
 export function EditDomLayer({ ctx, c }: { ctx: PageContext; c: EditController }): ReactNode {
   useStore(c);
   const e = c.editing && c.editing.page === ctx.page.id ? c.editing : null;
-  const ref = useRef<HTMLTextAreaElement>(null);
   const stacks = useStacks(c.options.fonts, e ? [c.looks(e.run, e.style).family] : []);
-  const id = e?.run.id;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.focus({ preventScroll: true });
-    el.setSelectionRange(el.value.length, el.value.length);
-  }, [id]);
 
   // The reason, for text that cannot be edited: under the pointer, or else what was clicked.
   const lockedRun = (t: { page: string; kind: string; id: string } | null) => {
@@ -249,19 +274,21 @@ export function EditDomLayer({ ctx, c }: { ctx: PageContext; c: EditController }
       </>
     );
   const looks = c.looks(e.run, e.style);
-  const frame = c.frame(e.run, e.style, textWidth(e.text, looks.size) + looks.size * 0.5);
+  const value = editText(e.run, e.text, e.style);
+  const empty = value.text === "" ? { ...value.base, ...e.typing } : value.base;
+  const frame = c.frame(e.run, e.style, richWidth(value, looks.size) + looks.size * 0.5);
   return (
     <>
       {targets}
-      <textarea
-        ref={ref}
+      <RichTextField
+        key={e.run.id}
+        editKey={`${e.page}:${e.run.id}`}
+        value={value}
+        selection={e.selection}
+        label="New text"
         className="pli-edit-editor"
-        aria-label="New text"
-        rows={1}
-        wrap="off"
         spellCheck
-        value={e.text}
-        data-run={e.run.id}
+        data={{ "data-run": e.run.id }}
         style={{
           left: frame.left,
           top: frame.top,
@@ -271,16 +298,25 @@ export function EditDomLayer({ ctx, c }: { ctx: PageContext; c: EditController }
           fontFamily: stacks(looks.family),
           fontSize: looks.size,
           lineHeight: `${frame.height}px`,
-          fontWeight: looks.bold ? 700 : 400,
-          fontStyle: looks.italic ? "italic" : "normal",
+          fontWeight: empty.bold ? 700 : 400,
+          fontStyle: empty.italic ? "italic" : "normal",
           color: looks.color,
         }}
-        onChange={(ev) => c.setText(ev.currentTarget.value)}
-        onBlur={() => void c.commit()}
+        onInput={(text, caret) => c.setText(text, caret)}
+        onSelect={(selection) => c.selectText(selection)}
+        onFormat={(command) => c.formatText(command)}
+        onRestore={(restored, selection) => c.restoreText(restored, selection)}
+        // Only the field that is still the one being typed in finishes the typing (one that was replaced is not).
+        onBlur={() => c.editing?.run.id === e.run.id && void c.commit()}
         onKeyDown={(ev) => {
-          // Keys typed here are text, not shortcuts.
-          ev.stopPropagation();
-          if (ev.key === "Escape") {
+          const file = fileKey(ev);
+          if (file) {
+            // What is being typed is kept first, so that the saved or printed file has it.
+            ev.preventDefault();
+            const [id, from] = [e.run.id, ev.currentTarget.closest(".pli-pdf")];
+            void c.commit().then(() => c.view?.fileCommand(file));
+            requestAnimationFrame(() => refocus(from, id));
+          } else if (ev.key === "Escape") {
             ev.preventDefault();
             const [id, from] = [e.run.id, ev.currentTarget.closest(".pli-pdf")];
             c.cancel();

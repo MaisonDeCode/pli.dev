@@ -101,6 +101,10 @@ export interface PdfViewContext {
   setZoom(zoom: Zoom): void;
   setViewMode(mode: ViewMode): void;
   rotateView(degrees?: 90 | -90): void;
+  /** Saves (as Ctrl/Cmd+S does: only with `onSave`), saves a copy or prints, where the page tools are on. */
+  fileCommand(command: "save" | "save-copy" | "print"): void;
+  /** Shows (`true`), hides or toggles the properties panel, as the Properties button does. */
+  toggleProperties(open?: boolean): void;
   setTool(id: string | null): void;
   setSelectedPages(ids: readonly string[]): void;
   /** Opens the find bar, optionally searching for `query`. */

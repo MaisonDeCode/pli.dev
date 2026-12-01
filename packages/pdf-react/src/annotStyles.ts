@@ -35,6 +35,8 @@ export interface ToolStyle {
   size: number;
   bold: boolean;
   italic: boolean;
+  underline: boolean;
+  strike: boolean;
   align: "left" | "center" | "right";
   icon?: NonNullable<NoteAnnot["icon"]>;
   /** The tool stays selected after one use. */
@@ -43,7 +45,7 @@ export interface ToolStyle {
 
 export const SWATCHES = ["#ffe14d", "#7cdc5b", "#4cc9f0", "#ff7aa2", "#ff9f1c", "#e53935", "#1e88e5", "#8e24aa", "#212121", "#ffffff"] as const;
 
-const base: ToolStyle = { color: "#e53935", width: 2, family: "Helvetica", size: 12, bold: false, italic: false, align: "left", sticky: false };
+const base: ToolStyle = { color: "#e53935", width: 2, family: "Helvetica", size: 12, bold: false, italic: false, underline: false, strike: false, align: "left", sticky: false };
 
 export const DEFAULT_STYLES: Readonly<Record<StyleKey, ToolStyle>> = {
   highlight: { ...base, color: "#ffe14d", sticky: true },

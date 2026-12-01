@@ -2,7 +2,7 @@
 // Align and distribute: selected annotations, and fields in Prepare form.
 import { describe, expect, it } from "vitest";
 import { act } from "react";
-import { click, key, mount, q, qa, run, useAnnotHost, round } from "./annotHarness";
+import { click, key, mount, openProperties, q, qa, run, useAnnotHost, round } from "./annotHarness";
 import * as forms from "./formsHarness";
 
 useAnnotHost();
@@ -13,6 +13,7 @@ const button = (label: string) => q<HTMLButtonElement>(`.pli-pdf-props button[ar
 describe("align and distribute annotations", () => {
   async function three() {
     const m = await mount();
+    await openProperties();
     const page = m.session.doc.pages[0]!.id;
     const ids = await run(() => [
       m.session.annots.add(page, { type: "square", rect: { x: 20, y: 30, w: 40, h: 20 }, stroke: { color: "#000000", width: 0 } } as never, { select: false }),
@@ -93,6 +94,7 @@ describe("align and distribute form fields in Prepare form", () => {
   async function prepare() {
     const m = await forms.mount();
     await forms.togglePrepareForm();
+    await forms.openProperties();
     return m;
   }
   const clickWidget = async (name: string, shift: boolean, ctrl = false) => {

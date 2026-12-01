@@ -2,6 +2,8 @@ import { useState, useSyncExternalStore } from "react";
 import { Composer, ThreadCard, keepFocus } from "@pli.dev/react";
 import type { Annotation, LinkAnnot } from "@pli.dev/pdf";
 import { AnnotIcons as I } from "./annotIcons";
+import { PdfIcons } from "./icons";
+import { PROPERTIES_KEYS } from "./shortcuts";
 import { selectionBox, unionRects } from "./annotGeometry";
 import { describeType, type AnnotController } from "./annotController";
 import { colorOf, supports, withColor } from "./annotProps";
@@ -212,7 +214,7 @@ export function SelectionBar({ c }: { c: AnnotController }) {
   );
 }
 
-/** A small bar over a selected annotation: colours, comment, duplicate, delete. */
+/** A small bar over a selected annotation: colours, comment, duplicate, delete, and the way to all its properties. */
 export function CompactBar({ c }: { c: AnnotController }) {
   useController(c);
   const [only] = c.selected;
@@ -240,6 +242,9 @@ export function CompactBar({ c }: { c: AnnotController }) {
         </button>
         <button type="button" className="pli-tool pli-pdf-tool" aria-label="Delete" title="Delete" disabled={!!only.locked} onMouseDown={keepFocus} onClick={() => c.deleteSelected()}>
           {I.trash}
+        </button>
+        <button type="button" className="pli-tool pli-pdf-tool" aria-label="All properties" title={`All properties (${PROPERTIES_KEYS})`} onMouseDown={keepFocus} onClick={() => c.view?.toggleProperties(true)}>
+          {PdfIcons.properties}
         </button>
       </Popover>
     </Portal>

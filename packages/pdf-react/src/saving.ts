@@ -50,7 +50,7 @@ export async function preflight(session: PdfSession): Promise<string[]> {
     for (const e of page.edits ?? []) {
       if (e.type !== "text") continue;
       try {
-        const plan = await session.content.planText(e.run, e.text, { page: page.id, family: e.family, size: e.size, bold: e.bold, italic: e.italic, fit: e.fit }, prepared.options.fonts);
+        const plan = await session.content.planText(e.run, e.text, { page: page.id, family: e.family, size: e.size, bold: e.bold, italic: e.italic, underline: e.underline, strike: e.strike, spans: e.spans, fit: e.fit }, prepared.options.fonts);
         for (const w of plan.warnings) if (!out.includes(w)) out.push(w);
       } catch {
         // the run is gone (the file changed): the save itself says what happened

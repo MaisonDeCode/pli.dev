@@ -7,6 +7,7 @@ import { FormatBar, formatMenu } from "./FormatBar";
 import { annotMenus } from "./annotMenus";
 import { mergeMenus, weaveMenus, type PdfMenus } from "./commands";
 import { FormLayer } from "./FormLayer";
+import { ThumbFields } from "./ThumbFields";
 import { AnnotRibbon } from "./AnnotRibbon";
 import { FormController, useFormController, type FormControllerOptions } from "./formController";
 import { type ContentEditOptions } from "./editController";
@@ -15,6 +16,7 @@ import { createFormTools } from "./formTools";
 import { stripUndefined, useAnnotationKit, useKitDefaults, type AnnotationKitOptions } from "./useAnnotations";
 import type { PageContext, PdfPanel, PdfTool, PdfViewContext } from "./extensions";
 import { usePdfDownload } from "./download";
+import { isEditable } from "./editable";
 
 export type FormsKitOptions = Omit<FormControllerOptions, "session">;
 
@@ -24,6 +26,8 @@ export interface FormsKit {
   props: {
     /** The tools that add fields (not in the toolbar: the Prepare form bar has the buttons). */
     tools: PdfTool[];
+    /** The values of the form on the thumbnails. */
+    thumbnailOverlay: (ctx: PageContext) => ReactNode;
     /** The controls of the form, in page space. */
     pageOverlayDom: (ctx: PageContext) => ReactNode;
     /** The Form menu and the Prepare form switch. */
@@ -38,7 +42,7 @@ export interface FormsKit {
     banner: (ctx: PdfViewContext) => ReactNode;
     /** The properties panel: only while Prepare form is on (leave it out of the props otherwise, so another right panel can show). */
     rightPanel?: (ctx: PdfViewContext) => ReactNode;
-    /** What the properties panel would show (the selected fields in Prepare form), or null: the viewer opens the panel when it changes. */
+    /** What the properties panel would show (the selected fields in Prepare form), or null: the Properties button then shows a dot. */
     rightPanelKey?: string | null;
     /** Nothing: the forms kit has no sidebar tabs. */
     sidebar: PdfPanel[];
@@ -74,6 +78,7 @@ export function useFormsKit(session: PdfSession, options: FormsKitOptions = {}):
       props: {
         tools,
         pageOverlayDom: (ctx) => <FormLayer ctx={ctx} c={c} />,
+        thumbnailOverlay: thumbnailFields,
         toolbar: () => <FormsToolbar c={c} />,
         host: (ctx) => (c.setView(ctx), (<FormsHost c={c} />)),
         menus: (base) => weaveMenus(base, formMenus(c)),
@@ -85,7 +90,7 @@ export function useFormsKit(session: PdfSession, options: FormsKitOptions = {}):
       hostProps: {
         onKeyDownCapture: (e) => {
           const t = e.target;
-          const typing = t instanceof HTMLElement && (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable);
+          const typing = t instanceof HTMLElement && (/^(input|textarea|select)$/i.test(t.tagName) || isEditable(t));
           if (e.key === "Enter" && c.designing && c.radio && c.radio.points.length > 0 && !typing && !(t instanceof HTMLElement && t.closest("button"))) {
             e.preventDefault();
             e.stopPropagation();
@@ -96,6 +101,8 @@ export function useFormsKit(session: PdfSession, options: FormsKitOptions = {}):
     };
   }, [controller, tools, designing, options.readOnly, panelKey]);
 }
+
+const thumbnailFields = (ctx: PageContext) => <ThumbFields ctx={ctx} />;
 
 export interface FormsPdfProps extends PliPdfProps {
   /** Options of the form tools (what a signature field does, where flattened files go). */
@@ -128,8 +135,9 @@ const both = (a: ((ctx: PageContext) => ReactNode) | undefined, b: ((ctx: PageCo
  *
  * The props you pass are merged with the kits': your `tools`, `sidebar`, `toolbar`, `pageOverlay`, `pageOverlayDom` and
  * `pageOverlayBlend` are added to theirs, and `ribbon`, `rightPanel` (with its `rightPanelKey`) and `banner` are yours when given
- * (the properties panel of Prepare form shows over the annotation properties while it is on). The panel is not always open: it
- * opens when something is selected or from the Properties button (Alt+Shift+P), and closes with its button or Esc; see `PliPdf`.
+ * (the properties panel of Prepare form shows over the annotation properties while it is on). The panel is not always open:
+ * the person opens it with the Properties button (Alt+Shift+P) or, for a field in Prepare form, its Field properties button;
+ * see `PliPdf`.
  *
  * PROPS (everything of `PliPdfProps`, plus `forms` and `annotations`)
  * - Required: `session` (a `PdfSession`), `renderer` (a `PdfRenderer`, usually `pdfjsRenderer({ workerSrc })`).
@@ -183,6 +191,10 @@ export const FormsPdf: ForwardRefExoticComponent<FormsPdfProps & RefAttributes<P
       : e?.rightPanel
         ? { node: e.rightPanel, key: e.rightPanelKey }
         : { node: a?.rightPanel, key: a?.rightPanelKey };
+
+  // In the order the page draws them. Made only when a part changes: a new function would draw every thumbnail again.
+  const thumbnailOverlay = useMemo(() => both(e?.thumbnailOverlay, both(a?.thumbnailOverlay, both(f.thumbnailOverlay, props.thumbnailOverlay))), [e?.thumbnailOverlay, a?.thumbnailOverlay, f.thumbnailOverlay, props.thumbnailOverlay]);
+  const thumbnailOverlayBlend = useMemo(() => both(a?.thumbnailOverlayBlend, props.thumbnailOverlayBlend), [a?.thumbnailOverlayBlend, props.thumbnailOverlayBlend]);
 
   const readOnly = !!props.readOnly;
   const ac = withAnnotations ? annot.controller : null;
@@ -238,6 +250,8 @@ export const FormsPdf: ForwardRefExoticComponent<FormsPdfProps & RefAttributes<P
       pageOverlay={both(e?.pageOverlay, both(a?.pageOverlay, props.pageOverlay))}
       pageOverlayDom={both(both(both(a?.pageOverlayDom, f.pageOverlayDom), e?.pageOverlayDom), props.pageOverlayDom)}
       pageOverlayBlend={both(a?.pageOverlayBlend, props.pageOverlayBlend)}
+      thumbnailOverlay={thumbnailOverlay}
+      thumbnailOverlayBlend={thumbnailOverlayBlend}
       toolbar={(ctx) => (
         <>
           {f.toolbar(ctx)}

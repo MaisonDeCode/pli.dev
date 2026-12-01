@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
 import { act } from "react";
-import { annots, byLabel, click, flush, host, key, mount, q, qa, run, setValue, tap, useAnnotHost } from "./annotHarness";
+import { annots, byLabel, click, flush, host, key, mount, q, qa, run, setValue, tap, useAnnotHost, typeInField, selectInTextField } from "./annotHarness";
 import { chooseMenu, menuButton } from "./harness";
 import { centre, chooseEdit, editPdf, mountEditor, runOf, typeIn, useEditHost } from "./editHarness";
 
@@ -24,24 +24,30 @@ async function withBox(extra: Record<string, unknown> = {}) {
 }
 
 describe("the text format bar of a text box", () => {
-  it("shows only while a text box is selected, with the controls Docs has under its menus", async () => {
+  it("is always there, and has the controls Docs has under its menus while a text box is selected", async () => {
     const m = await mount();
-    expect(bar()).toBeNull();
+    // Nothing to format: the bar waits, with its format buttons off, so that nothing moves when there is something.
+    const waiting = () => {
+      expect(bar()!.getAttribute("data-target")).toBe("none");
+      expect((byLabel("Bold", bar()!) as HTMLButtonElement).disabled).toBe(true);
+      expect(bar()!.querySelector("[aria-label='Font']")).toBeNull();
+    };
+    waiting();
     const rect = await run(() => m.session.annots.add(P0, { type: "square", rect: { x: 10, y: 10, w: 50, h: 50 }, stroke: { color: "#000000", width: 1 } } as never));
     await flush();
-    expect(bar()).toBeNull(); // a rectangle has no text
+    waiting(); // a rectangle has no text
     const id = await run(() => m.session.annots.add(P0, box as never));
     await flush();
     expect(bar()).not.toBeNull();
     expect(bar()!.getAttribute("role")).toBe("toolbar");
     expect(bar()!.getAttribute("aria-label")).toBe("Text formatting");
-    for (const label of ["Font", "Decrease font size", "Increase font size", "Bold", "Italic", "Text colour", "Fill colour", "Align left", "Align center", "Align right", "Border width"]) {
+    for (const label of ["Font", "Decrease font size", "Increase font size", "Bold", "Italic", "Underline", "Strikethrough", "Text colour", "Fill colour", "Align left", "Align center", "Align right", "Border width"]) {
       expect(bar()!.querySelector(`[aria-label='${label}']`), label).not.toBeNull();
     }
     expect(bar()!.querySelector("input[aria-label='Font size']")).not.toBeNull();
     await run(() => m.c().clearSelection());
     await flush();
-    expect(bar()).toBeNull();
+    waiting();
     void rect;
     void id;
   });
@@ -102,7 +108,7 @@ describe("the text format bar of a text box", () => {
     expect([a, b].map((id) => get(m, id!).style.bold)).toEqual([true, true]);
     await run(() => m.session.annots.update(a!, { locked: true } as never));
     await flush();
-    expect(bar()).toBeNull();
+    expect(bar()!.getAttribute("data-target")).toBe("none");
   });
 
   it("shows while the text box is being typed in, and what it changes is the box's", async () => {
@@ -110,12 +116,10 @@ describe("the text format bar of a text box", () => {
     await click(byLabel("Text box", host));
     await tap([100, 100]);
     await flush();
-    const area = q("textarea.pli-pdf-text-editor", host) as HTMLTextAreaElement;
+    const area = q(".pli-pdf-text-editor", host);
     expect(bar()).not.toBeNull();
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "Typed");
-      area.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await typeInField(area, "Typed");
+    await selectInTextField(area);
     await click(byLabel("Bold", bar()!));
     await click(byLabel("Align center", bar()!));
     await key(area, "Escape");
@@ -135,16 +139,17 @@ describe("the text format bar of a text box", () => {
     // while typing: the keys go to the box
     await run(() => m.c().beginEdit(P0, get(m, m.id) as never, false));
     await flush();
-    const area = q("textarea.pli-pdf-text-editor", host);
+    const area = q(".pli-pdf-text-editor", host);
+    await selectInTextField(area);
     await key(area, "b", { ctrlKey: true });
     expect(get(m, m.id).style.bold).toBe(true);
   });
 
   it("is for the next text box when the Text box tool is on and nothing is selected, and remembers what was chosen", async () => {
     const m = await mount();
-    expect(bar()).toBeNull();
+    expect(bar()!.getAttribute("data-target")).toBe("none");
     await click(byLabel("Text box", host));
-    expect(bar()).not.toBeNull();
+    expect(bar()!.getAttribute("data-target")).toBe("box");
     await click(byLabel("Italic", bar()!));
     await click(byLabel("Align center", bar()!));
     const size = bar()!.querySelector<HTMLInputElement>("input[aria-label='Font size']")!;
@@ -153,7 +158,7 @@ describe("the text format bar of a text box", () => {
     expect(m.c().style("text")).toMatchObject({ italic: true, align: "center", size: 30 });
     await tap([100, 100]);
     await flush();
-    const area = q("textarea.pli-pdf-text-editor", host) as HTMLTextAreaElement;
+    const area = q(".pli-pdf-text-editor", host);
     expect(area.style.fontSize).toBe("30px");
     expect(area.style.fontStyle).toBe("italic");
   });
@@ -211,18 +216,19 @@ describe("Format menu", () => {
 describe("the text bar of the Edit tool", () => {
   it("shows font, size, bold, italic and colour for the text selected with the tool, and nothing the page's text cannot have", async () => {
     const { session } = await mountEditor(editPdf(), { props: { edit: { fonts: false } } });
-    expect(bar()).toBeNull();
+    expect(bar()!.getAttribute("data-target")).toBe("none");
     await chooseEdit();
-    expect(bar()).toBeNull(); // the tool is on, nothing is picked
+    expect(bar()!.getAttribute("data-target")).toBe("none"); // the tool is on, nothing is picked
     const { tap: tapPage } = await import("./annotHarness");
     await tapPage(centre((await runOf(session, "Revenue grew by ten percent")).box));
     await flush();
     expect(bar()!.getAttribute("data-target")).toBe("edit");
     for (const label of ["Font", "Font size", "Bold", "Italic", "Text colour"]) expect(bar()!.querySelector(`[aria-label='${label}']`), label).not.toBeNull();
     for (const label of ["Fill colour", "Align left", "Border width"]) expect(bar()!.querySelector(`[aria-label='${label}']`), label).toBeNull();
+    const ta = document.querySelector<HTMLElement>(".pli-edit-editor")!;
+    await selectInTextField(ta);
     await click(bar()!.querySelector("[aria-label='Bold']"));
     await click(bar()!.querySelector("[aria-label='Increase font size']"));
-    const ta = document.querySelector<HTMLTextAreaElement>(".pli-edit-editor")!;
     await typeIn(ta, "Revenue grew a lot");
     await key(ta, "Enter");
     await flush();

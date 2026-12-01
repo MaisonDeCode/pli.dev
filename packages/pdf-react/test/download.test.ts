@@ -5,6 +5,8 @@ import { rangeText, sniffFile } from "../src";
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 
+const EXPECTED_GROUPS = ["Viewer", "Pages and files", "Forms", "Text formatting", "Annotations", "Edit text and pictures"];
+
 describe("zip", () => {
   it("computes the standard CRC-32", () => {
     expect(crc32(bytes("123456789"))).toBe(0xcbf43926);
@@ -86,7 +88,7 @@ describe("shortcuts", () => {
 
   it("lists the viewer, page, form, annotation and edit keys as groups", () => {
     const groups = shortcutGroups().map((g) => g.group);
-    expect(groups).toEqual(["Viewer", "Pages and files", "Forms", "Annotations", "Edit text and pictures"]);
+    expect(groups).toEqual(EXPECTED_GROUPS);
     expect(viewerShortcutTable().length).toBeGreaterThan(5);
     expect(formShortcutTable().length).toBeGreaterThan(5);
   });

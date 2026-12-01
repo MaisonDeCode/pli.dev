@@ -6,8 +6,9 @@
  * at the bottom of the pages (the page box and the zoom, like the viewers of Drive and Dropbox), a sidebar on the left (Thumbnails, Outline, and your tabs), the pages in the middle on a grey background, and the properties
  * panel (`rightPanel`) on the right. The body is a row; the pages take what the two panels leave and the panels never cover each
  * other. The sidebar can be collapsed (the Sidebar button, Alt+Shift+S) and dragged to another width (the separator on its edge,
- * or its arrow keys); the properties panel opens when `rightPanelKey` says there is something to show, from the Properties button
- * (Alt+Shift+P), and closes with its close button or Esc. Both are remembered per session (see `shell.ts`). Judged by the width of
+ * or its arrow keys); the properties panel is opened by the person, from the Properties button (Alt+Shift+P) or the View menu,
+ * never by something done on a page (it would move the page); a dot on the button says it has something to show
+ * (`rightPanelKey`). It closes with its close button or Esc. Both are remembered per session (see `shell.ts`). Judged by the width of
  * the viewer itself (not the window): under 900px the panel is a sheet over the pages with a backdrop, under 640px the sidebar is
  * a drawer and the panel comes up from the bottom. The bars (toolbar, ribbon) wrap rather than scroll. It is driven by a `PdfSession` (`@pli.dev/pdf`) and draws pages with a `PdfRenderer` (`./renderer`; the pdf.js one is
  * `pdfjsRenderer()` from `@pli.dev/pdf-react/pdfjs`).
@@ -64,6 +65,7 @@ import { setSelection, setPageSelection, getPageSelection, useElementBox, useHos
 import { ALWAYS, DEFAULT_HOST_WIDTH, SIDEBAR_MIN, SIDEBAR_STEP, clampSidebar, shellOf, sidebarMax, sizeOf } from "./shell";
 import { SidebarResizer } from "./Resizer";
 import { PageSources } from "./engine";
+import { isEditable } from "./editable";
 import { RenderQueue } from "./renderQueue";
 import type { PdfRenderer } from "./renderer";
 import { CSS_UNITS, clampZoom, fitZoom, normRotation, pageToScreen, screenToPage, selectionRects, stepZoom, turnedSize, type Zoom } from "./geometry";
@@ -148,15 +150,15 @@ export interface PliPdfProps {
   /** More tabs in the left sidebar. */
   sidebar?: PdfPanel[];
   /**
-   * A panel on the right (the properties panel). It is not always there: it opens when `rightPanelKey` says there is something
-   * to show, the person opens it with the Properties button or `Alt+Shift+P`, and the close button, `Esc` inside it, or (in a
-   * narrow viewer) the backdrop close it. See `shell.ts` for the rules.
+   * A panel on the right (the properties panel). The person opens it with the Properties button, `Alt+Shift+P` or the View
+   * menu, and the close button, `Esc` inside it, or (in a narrow viewer) the backdrop close it. It never opens because of
+   * something done on a page: beside the pages, it would move them. See `shell.ts` for the rules.
    */
   rightPanel?: ReactNode | ((ctx: PdfViewContext) => ReactNode);
   /**
-   * What the right panel would show now: the ids of what is selected, as one string, or null for nothing. The panel opens by
-   * itself (in a wide viewer) when this becomes something it has not been closed for, and the Properties button shows a dot.
-   * Leave it out for a panel that always has something to show: it then starts open and the person can close it.
+   * What the right panel would show now: the ids of what is selected, as one string, or null for nothing. While it is not
+   * null and the panel is closed, the Properties button shows a dot. Leave it out for a panel that always has something to
+   * show: it then starts open (in a wide viewer) and the person can close it.
    */
   rightPanelKey?: string | null;
   tools?: PdfTool[];
@@ -169,6 +171,14 @@ export interface PliPdfProps {
   pageOverlayDom?: (ctx: PageContext) => ReactNode;
   /** SVG for each drawn page, in page space, multiplied with the page (highlights). */
   pageOverlayBlend?: (ctx: PageContext) => ReactNode;
+  /**
+   * SVG drawn over each thumbnail (the sidebar and the Organise pages view), in page space: the still-picture form of what
+   * `pageOverlay` and `pageOverlayDom` show, with nothing in it to pick or type in. It is drawn again when its page, or a
+   * form field on it, changes. `ctx.page` is the page to draw. The kits of `PdfEditor` give theirs.
+   */
+  thumbnailOverlay?: (ctx: PageContext) => ReactNode;
+  /** The same, multiplied with the page (highlights). */
+  thumbnailOverlayBlend?: (ctx: PageContext) => ReactNode;
   /** A bar under the toolbar for the annotation tools (see `AnnotatedPdf`). */
   ribbon?: ReactNode | ((ctx: PdfViewContext) => ReactNode);
   /** More buttons in the find bar, next to Close (`PdfEditor` adds "Redact all matches"). Given the search as it stands. */
@@ -289,7 +299,7 @@ const DEFAULT_VIEWPORT = { width: 800, height: 600 };
 const EMPTY_TOOLS: PdfTool[] = [];
 const NO_THREADS: readonly never[] = [];
 
-const isField = (el: EventTarget | null) => el instanceof HTMLElement && (/^(input|textarea|select)$/i.test(el.tagName) || el.isContentEditable);
+const isField = (el: EventTarget | null) => el instanceof HTMLElement && (/^(input|textarea|select)$/i.test(el.tagName) || isEditable(el));
 
 /** A PDF viewer with thumbnails, outline, search, zoom and layouts, and places to plug annotation, page and form tools into. */
 export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPdfHandle>> = forwardRef<PliPdfHandle, PliPdfProps>(function PliPdfView(props, ref) {
@@ -342,7 +352,7 @@ export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPd
   const panelKey = props.rightPanelKey === undefined ? ALWAYS : props.rightPanelKey;
   const panelOpen = hasPanel && shell.panelOpen(panelKey, size);
   const panelOverlay = size !== "wide";
-  // Nothing selected any more: selecting the same thing again counts as new.
+  // A host's panel that has nothing to show any more forgets that it was closed (see `shell.ts`).
   useEffect(() => {
     if (panelKey === null) shell.forgetClosed();
   }, [panelKey, shell]);
@@ -901,6 +911,13 @@ export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPd
     setZoom: (z) => applyZoom(z),
     setViewMode,
     rotateView,
+    toggleProperties,
+    fileCommand: (command) => {
+      if (!pageToolsOn) return;
+      if (command === "print") void kit.files.print();
+      else if (command === "save-copy") void kit.files.saveCopy();
+      else if (props.onSave) void kit.files.save();
+    },
     setTool,
     setSelectedPages: (ids) => setPageSelection(session, ids),
     find: openFind,
@@ -1071,6 +1088,11 @@ export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPd
   }, []);
   const menuOn = props.menu !== false;
 
+  const thumbLayers = useMemo(
+    () => (props.thumbnailOverlay || props.thumbnailOverlayBlend ? { session, overlay: props.thumbnailOverlay, blend: props.thumbnailOverlayBlend } : undefined),
+    [session, props.thumbnailOverlay, props.thumbnailOverlayBlend],
+  );
+
   const sidebarBody = (() => {
     if (tab === "thumbnails")
       return (
@@ -1086,6 +1108,7 @@ export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPd
             onGo={(i) => goToPage(i)}
             onSelect={(ids) => setPageSelection(session, ids)}
             tools={pageToolsOn ? kit.tools : undefined}
+            layers={thumbLayers}
           />
         </>
       );
@@ -1283,6 +1306,7 @@ export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPd
                 current={current}
                 selected={rawSelection}
                 dpr={dpr}
+                layers={thumbLayers}
                 onGo={(i) => goToPage(i)}
                 onSelect={(ids) => setPages(session, ids)}
                 onClose={(to) => {

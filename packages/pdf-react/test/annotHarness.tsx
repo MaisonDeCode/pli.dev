@@ -8,7 +8,7 @@ import { CSS_UNITS, pageToScreen } from "../src/geometry";
 import { fakeRenderer, testSession, type TestSessionOptions } from "../src/testing";
 import { byLabel, click, fire, flush, host, q, qa, render, rotateView, useHost } from "./harness";
 
-export { rotateView, byLabel, click, fire, flush, host, key, openProperties, q, qa, render, run, setValue, scrollTo } from "./harness";
+export { rotateView, byLabel, click, fire, flush, host, key, openProperties, typeInField, selectInTextField, q, qa, render, run, setValue, scrollTo } from "./harness";
 
 /** jsdom has no modal dialogs; the editors' tests shim them the same way. */
 export function useAnnotHost() {

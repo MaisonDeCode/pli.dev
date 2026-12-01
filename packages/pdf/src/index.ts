@@ -1,4 +1,5 @@
 export * from "./model";
+export * from "./rich";
 export { pdfReducer, findAnnot, annotIds, type PdfOp, type PagePatch } from "./ops";
 export { PdfSession, emptyDoc, type PdfSelection, type PdfChangeEvent, type PdfSessionOptions } from "./session";
 export { memorySourceStore, hashBytes, type SourceStore } from "./sources";

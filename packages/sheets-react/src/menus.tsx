@@ -238,7 +238,7 @@ export interface ChoiceMenuProps {
   container: HTMLElement | null;
 }
 
-function Pill({ option }: { option: ChipOption }) {
+export function Pill({ option }: { option: ChipOption }) {
   return (
     <span className="pli-pill" style={option.color ? { background: option.color, color: textOn(option.color) } : undefined}>
       {option.image && <img className="pli-pill-image" src={option.image} alt="" draggable={false} />}

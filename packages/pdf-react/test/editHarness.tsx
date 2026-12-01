@@ -7,7 +7,7 @@ import { fakeRenderer } from "../src/testing";
 import { makePdf, STD_FONTS } from "../../pdf/test/support/content";
 import { obj, streamObj } from "../../pdf/test/support/handmade";
 import { makePng } from "../../pdf/test/support/png";
-import { byLabel, click, flush, host, q, render, rotateView, useHost } from "./harness";
+import { byLabel, click, flush, host, q, render, rotateView, useHost, typeInField } from "./harness";
 
 export { byLabel, chooseMenu, click, fire, flush, host, key, q, qa, run, saveFile } from "./harness";
 export { clientOf, layerOf, pointer, tap } from "./annotHarness";
@@ -100,16 +100,16 @@ export async function chooseEdit() {
   await flush();
 }
 
-/** Types into the text editor the way a person does: the value changes and the page hears an input. */
-export async function typeIn(el: HTMLTextAreaElement | HTMLInputElement, value: string) {
-  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+/** Types into the text editor the way a person does: the text changes and the page hears an input. */
+export async function typeIn(el: HTMLElement, value: string) {
+  if (!(el instanceof HTMLInputElement)) return typeInField(el, value);
   await act(async () => {
-    Object.getOwnPropertyDescriptor(proto, "value")!.set!.call(el, value);
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
-export const editor = () => document.querySelector<HTMLTextAreaElement>(".pli-edit-editor");
+export const editor = () => document.querySelector<HTMLElement>(".pli-edit-editor");
 export const centre = (r: { x: number; y: number; w: number; h: number }): [number, number] => [r.x + r.w / 2, r.y + r.h / 2];
 
 /** The run whose text is `text`, as the engine reads it. */

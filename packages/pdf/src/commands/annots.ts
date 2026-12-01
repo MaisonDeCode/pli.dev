@@ -3,6 +3,7 @@ import { bounds, hitTest, resizeTo, translate } from "../annots/geometry";
 import type { Annotation, LineEnd, NoteAnnot, PdfPicture, Pt, Rect, StrokeStyle, TextStyle } from "../model";
 import { findAnnot } from "../ops";
 import type { PdfSession } from "../session";
+import { TEXT_MARKS, cleanSpans, dropMarks, moveSpans, type TextSpan } from "../rich";
 
 /** An annotation as you make it: the id, author and times are filled in. */
 export type NewAnnotation = Annotation extends infer A ? (A extends Annotation ? Omit<A, "id"> & { id?: string } : never) : never;
@@ -37,6 +38,8 @@ export interface Restyle extends StrokeOptions {
   family?: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
   align?: "left" | "center" | "right";
 }
 
@@ -83,6 +86,11 @@ export class AnnotCommands {
     if (!found) throw new PliError("not_found", `annotation ${id} not found`);
     const current = found.page.annots[found.index]!;
     const next = { ...current, ...patch, id, modified: this.session.now() } as Annotation;
+    // Formatting of parts of a text box follows its characters when only the string is changed.
+    if (next.type === "freetext" && current.type === "freetext") {
+      if (!("spans" in patch) && current.spans && next.text !== current.text) next.spans = moveSpans(current.text, next.text, current.style, current.spans);
+      if (!next.spans?.length) delete next.spans;
+    }
     this.session.transact([{ type: "replace_annot", annot: next }], { merge: options.merge });
   }
 
@@ -135,9 +143,10 @@ export class AnnotCommands {
   }
 
   /** A text box. */
-  addFreeText(pageId: string, rect: Rect, text: string, options: AddOptions & Partial<TextStyle> & { fill?: string; stroke?: StrokeStyle } = {}): string {
-    const style: TextStyle = { family: options.family ?? "Helvetica", size: options.size ?? 14, color: options.color ?? "#000000", ...(options.bold ? { bold: true } : {}), ...(options.italic ? { italic: true } : {}), ...(options.align ? { align: options.align } : {}) };
-    return this.add(pageId, { ...this.#common(options), type: "freetext", rect, text, style, ...(options.fill ? { fill: options.fill } : {}), ...(options.stroke ? { stroke: options.stroke } : {}) }, options);
+  addFreeText(pageId: string, rect: Rect, text: string, options: AddOptions & Partial<TextStyle> & { fill?: string; stroke?: StrokeStyle; spans?: TextSpan[] } = {}): string {
+    const style: TextStyle = { family: options.family ?? "Helvetica", size: options.size ?? 14, color: options.color ?? "#000000", ...(options.bold ? { bold: true } : {}), ...(options.italic ? { italic: true } : {}), ...(options.underline ? { underline: true } : {}), ...(options.strike ? { strike: true } : {}), ...(options.align ? { align: options.align } : {}) };
+    const spans = cleanSpans(options.spans, text.length);
+    return this.add(pageId, { ...this.#common(options), type: "freetext", rect, text, style, ...(spans ? { spans } : {}), ...(options.fill ? { fill: options.fill } : {}), ...(options.stroke ? { stroke: options.stroke } : {}) }, options);
   }
 
   /** A sticky note without a comment thread (use `session.comments.addNote` for one with a conversation). */
@@ -219,7 +228,10 @@ export class AnnotCommands {
         fill();
         break;
       case "freetext": {
-        patch.style = { ...a.style, ...(style.color ? { color: style.color } : {}), ...(style.size ? { size: style.size } : {}), ...(style.family ? { family: style.family } : {}), ...(style.bold !== undefined ? { bold: style.bold || undefined } : {}), ...(style.italic !== undefined ? { italic: style.italic || undefined } : {}), ...(style.align ? { align: style.align } : {}) };
+        patch.style = { ...a.style, ...(style.color ? { color: style.color } : {}), ...(style.size ? { size: style.size } : {}), ...(style.family ? { family: style.family } : {}), ...(style.bold !== undefined ? { bold: style.bold || undefined } : {}), ...(style.italic !== undefined ? { italic: style.italic || undefined } : {}), ...(style.underline !== undefined ? { underline: style.underline || undefined } : {}), ...(style.strike !== undefined ? { strike: style.strike || undefined } : {}), ...(style.align ? { align: style.align } : {}) };
+        // What is said about the whole box applies to all of it: parts that differed in that mark no longer do.
+        const said = TEXT_MARKS.filter((mark) => style[mark] !== undefined);
+        if (said.length && a.spans) patch.spans = dropMarks(a.spans, said);
         fill();
         if (style.width !== undefined) patch.stroke = style.width > 0 ? { color: a.stroke?.color ?? "#000000", ...a.stroke, width: style.width } : undefined;
         break;
@@ -244,7 +256,7 @@ export class AnnotCommands {
     const found = findAnnot(this.session.doc, id)!;
     const current = found.page.annots[found.index]!;
     const next = { ...current, ...clean, id, modified: this.session.now() } as Record<string, unknown>;
-    for (const [k, v] of Object.entries(next)) if (v === undefined) delete next[k];
+    for (const [k, v] of Object.entries(next)) if (v === undefined || (k === "spans" && (v as unknown[]).length === 0)) delete next[k];
     this.session.transact([{ type: "replace_annot", annot: next as unknown as Annotation }], { merge: options.merge });
   }
 

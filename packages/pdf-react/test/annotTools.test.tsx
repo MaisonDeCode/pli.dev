@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { act } from "react";
 import type { Annotation } from "@pli.dev/pdf";
-import { annots, byLabel, click, drag, flush, host, key, layerOf, mount, openProperties, pointer, q, qa, round, run, clientOf, shape, tap, tool, useAnnotHost, setValue, fire } from "./annotHarness";
+import { annots, byLabel, click, drag, flush, host, key, layerOf, mount, openProperties, pointer, q, qa, round, run, clientOf, shape, tap, tool, useAnnotHost, setValue, fire, typeInField } from "./annotHarness";
 
 useAnnotHost();
 
@@ -282,14 +282,11 @@ describe("text box", () => {
     await drag([100, 100], [260, 160]);
     // not in the document until it has text
     expect(annots(m.session)).toHaveLength(0);
-    const area = q("textarea.pli-pdf-text-editor") as HTMLTextAreaElement;
+    const area = q(".pli-pdf-text-editor");
     expect(area.style.left).toBe("100px");
     expect(area.style.width).toBe("160px");
     expect(document.activeElement).toBe(area);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "Hello there");
-      area.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await typeInField(area, "Hello there");
     await key(area, "Escape");
     expect(document.querySelector(".pli-pdf-text-editor")).toBeNull();
     expect(annots(m.session)).toHaveLength(1);
@@ -305,8 +302,8 @@ describe("text box", () => {
     const m = await mount();
     await tool("Text box");
     await tap([100, 100]);
-    expect(q("textarea.pli-pdf-text-editor")).toBeTruthy();
-    await key(q("textarea.pli-pdf-text-editor"), "Escape");
+    expect(q(".pli-pdf-text-editor")).toBeTruthy();
+    await key(q(".pli-pdf-text-editor"), "Escape");
     expect(annots(m.session)).toHaveLength(0);
     expect(m.session.canUndo).toBe(false);
   });
@@ -318,13 +315,10 @@ describe("text box", () => {
     const at = [120, 110] as [number, number];
     await tap(at);
     await tap(at);
-    const area = q("textarea.pli-pdf-text-editor") as HTMLTextAreaElement;
-    expect(area.value).toBe("one");
+    const area = q(".pli-pdf-text-editor");
+    expect(area.textContent).toBe("one");
     for (const text of ["one t", "one tw", "one two"]) {
-      await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, text);
-        area.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+      await typeInField(area, text);
     }
     await key(area, "Escape");
     expect((m.session.annots.get(id) as any).text).toBe("one two");
@@ -336,12 +330,9 @@ describe("text box", () => {
     const m = await mount();
     await tool("Text box");
     await tap([100, 100]);
-    const area = q("textarea.pli-pdf-text-editor") as HTMLTextAreaElement;
+    const area = q(".pli-pdf-text-editor");
     Object.defineProperty(area, "scrollHeight", { configurable: true, get: () => 90 });
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(area, "a\nb\nc\nd\ne");
-      area.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    await typeInField(area, "a\nb\nc\nd\ne");
     await key(area, "Escape");
     expect(last(m).rect.h).toBe(90);
   });

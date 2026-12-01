@@ -215,7 +215,7 @@ export function applyEdits(ctx: WriteContext): void {
     const input: RewriteInput = { redactions: [], texts: [], images: [] };
     for (const e of edits) {
       if (e.type === "redact") input.redactions.push({ rects: e.rects, fill: e.fill, overlay: e.overlay } satisfies RedactSpec);
-      else if (e.type === "text") input.texts.push({ run: e.run, text: e.text, family: e.family, size: e.size, color: e.color, bold: e.bold, italic: e.italic, fit: e.fit });
+      else if (e.type === "text") input.texts.push({ run: e.run, text: e.text, family: e.family, size: e.size, color: e.color, bold: e.bold, italic: e.italic, underline: e.underline, strike: e.strike, spans: e.spans, fit: e.fit });
       else input.images.push({ target: e.target, picture: e.picture, fit: e.fit });
     }
     const index = page.from?.index ?? ctx.doc.pages.indexOf(page);

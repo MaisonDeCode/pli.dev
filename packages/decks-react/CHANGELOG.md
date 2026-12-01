@@ -1,5 +1,13 @@
 # @pli.dev/decks-react
 
+## 1.4.0
+
+### Patch Changes
+
+- @pli.dev/core@1.4.0
+  - @pli.dev/decks@1.4.0
+  - @pli.dev/react@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

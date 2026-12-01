@@ -1,6 +1,7 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach } from "vitest";
+import { selectInField } from "../src/RichTextField";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,6 +63,31 @@ export async function setValue(el: HTMLInputElement, value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/**
+ * Types into the formatted-text field (a text box, or a line of page text being retyped) the way a browser does: the
+ * field's text becomes `text` with the caret at `caret` (default: the end), and the field hears an input.
+ */
+export async function typeInField(el: Element, text: string, caret = text.length) {
+  await act(async () => {
+    el.textContent = text;
+    const range = document.createRange();
+    const node = el.firstChild ?? el;
+    range.setStart(node, el.firstChild ? caret : 0);
+    range.collapse(true);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(range);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+/** Selects characters `start` to `end` of a formatted-text field (default: all of it) and lets the field hear of it. */
+export async function selectInTextField(el: Element, start = 0, end = (el.textContent ?? "").length) {
+  await act(async () => {
+    selectInField(el as HTMLElement, start, end);
+    document.dispatchEvent(new Event("selectionchange"));
   });
 }
 

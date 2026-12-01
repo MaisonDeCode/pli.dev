@@ -112,6 +112,9 @@ export function createTools(c: AnnotController): PdfTool[] {
           lastClick = { id: hit.id, time: now, x: e.x, y: e.y };
           if (again) {
             gesture = null;
+            // This press is not also the browser's: it would move the focus to the page, off the field that is about to
+            // take it, and a text box that lost the focus is finished the moment it opens.
+            e.native?.preventDefault?.();
             if (hit.type === "freetext") c.beginEdit(page.id, hit, false);
             else c.openComment(hit.id);
             return;

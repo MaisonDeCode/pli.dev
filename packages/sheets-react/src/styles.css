@@ -2989,3 +2989,18 @@
   flex: 1;
   min-height: 0;
 }
+
+/* The list under a dropdown cell while it is typed into: it sits where the cell editor does, and follows it. */
+.pli-grid-choicelist {
+  position: absolute;
+  z-index: 9;
+  box-sizing: border-box;
+  max-width: 24rem;
+  padding: 0.25rem;
+  color: var(--pli-fg);
+  font-size: 13px;
+}
+
+.pli-grid-choicelist .pli-choice-list {
+  max-height: 12rem;
+}

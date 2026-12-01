@@ -11,6 +11,7 @@ import { renderPdf } from "../../pdf/test/support/render";
 import { openPdf } from "@pli.dev/pdf";
 import { bluePng, blueUri, byLabel, centre, chooseMenu, chooseEdit, click, clientOf, editButton, editPdf, editor, fire, flush, host, key, layerOf, mountEditor, pointer, q, qa, run, runOf, saveFile, tap, typeIn, useEditHost } from "./editHarness";
 
+import { openProperties, selectInTextField } from "./harness";
 useEditHost();
 
 describe("the Edit tool: text", () => {
@@ -53,7 +54,7 @@ describe("the Edit tool: text", () => {
     await flush();
     const ta = editor()!;
     expect(ta).not.toBeNull();
-    expect(ta.value).toBe("Revenue grew by ten percent");
+    expect(ta.textContent).toBe("Revenue grew by ten percent");
     expect(ta.style.fontSize).toBe("12px");
     expect(document.activeElement).toBe(ta);
     await typeIn(ta, "Revenue grew by twelve percent");
@@ -117,7 +118,7 @@ describe("the Edit tool: text", () => {
     await tap(centre(b.box));
     await flush();
     expect(session.doc.pages[0]!.edits).toHaveLength(1);
-    expect(editor()!.value).toBe("Revenue grew by ten percent");
+    expect(editor()!.textContent).toBe("Revenue grew by ten percent");
   });
 
   it("opens again on text that was changed, with the new text, and putting the old text back takes the change away", async () => {
@@ -131,7 +132,7 @@ describe("the Edit tool: text", () => {
     await flush();
     await tap(centre(r.box));
     await flush();
-    expect(editor()!.value).toBe("Annual report");
+    expect(editor()!.textContent).toBe("Annual report");
     await typeIn(editor()!, "Quarterly report");
     await key(editor()!, "Enter");
     await flush();
@@ -141,6 +142,7 @@ describe("the Edit tool: text", () => {
   it("explains text that cannot be edited and opens no editor", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
+    await openProperties();
     const runs = await session.content.editableRuns(session.doc.pages[0]!.id);
     const t3 = runs.find((r) => r.font === "type3")!;
     const hidden = runs.find((r) => r.text.includes("hidden"))!;
@@ -245,7 +247,7 @@ describe("with the keyboard", () => {
     expect(q(".pli-edit-run[data-hover]").getAttribute("data-run")).toBe(target.dataset.run);
     await key(target, "Enter");
     await flush();
-    expect(editor()!.value).toBe("Quarterly report");
+    expect(editor()!.textContent).toBe("Quarterly report");
     await typeIn(editor()!, "Annual report");
     await key(editor()!, "Enter");
     await later();
@@ -253,7 +255,7 @@ describe("with the keyboard", () => {
     expect(document.activeElement).toBe(hit("Quarterly report"));
     await key(hit("Quarterly report"), " ");
     await flush();
-    expect(editor()!.value).toBe("Annual report");
+    expect(editor()!.textContent).toBe("Annual report");
     await key(editor()!, "Escape");
     await later();
     expect(editor()).toBeNull();
@@ -263,6 +265,7 @@ describe("with the keyboard", () => {
   it("selects a picture, and says why text cannot be edited", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
+    await openProperties();
     await key(qa(".pli-edit-hit[data-image]")[0]!, "Enter");
     await flush();
     expect(q(".pli-edit-props").textContent).toContain("4 × 4 pixels");
@@ -325,7 +328,7 @@ describe("where the editor sits", () => {
       const ta = editor()!;
       expect(ta, text).not.toBeNull();
       expect(ta.dataset.run).toBe(r.id);
-      expect(ta.value).toBe(text);
+      expect(ta.textContent).toBe(text);
       const f = editorFrame({ origin: r.origin, angle: r.angle, length: runLength(r.box, r.origin, r.angle) }, r.font.size);
       expect(ta.style.left).toBe(`${f.left}px`);
       expect(ta.style.top).toBe(`${f.top}px`);
@@ -345,6 +348,7 @@ describe("the panel", () => {
   it("changes the font, size, style, colour and fit of the new text, and keeps them in the edit", async () => {
     const { session } = await mountEditor(editPdf(), { props: { edit: { fonts: false } } });
     await chooseEdit();
+    await openProperties();
     await tap(centre((await runOf(session, "Revenue grew by ten percent")).box));
     await flush();
     const panel = () => q(".pli-edit-props");
@@ -361,6 +365,8 @@ describe("the panel", () => {
     const size = bar().querySelector<HTMLInputElement>("input[aria-label='Font size']")!;
     await typeIn(size, "18");
     await key(size, "Enter");
+    // Bold and italic are for the selected text: here, all of it.
+    await selectInTextField(editor()!);
     await click(bar().querySelector("[aria-label='Bold']"));
     await click(bar().querySelector("[aria-label='Italic']"));
     await click(bar().querySelector("[aria-label='Text colour']"));
@@ -402,6 +408,7 @@ describe("the panel", () => {
   it("says when new text is wider than the old, on the panel and in the Edits tab", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
+    await openProperties();
     await retype(session, "Quarterly report", "Quarterly report with a great many more words than it had before");
     await flush(10);
     expect(q(".pli-edit-props .pli-edit-warnings").textContent).toMatch(/wider/);
@@ -427,6 +434,7 @@ describe("pictures", () => {
   it("shows a box on the picture, selects it on a click and says what it is", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
+    await openProperties();
     const img = await imageBox(session);
     expect(qa(".pli-edit-image")).toHaveLength(1);
     await pointer(layerOf(), "pointermove", clientOf(...centre(img.box)), {});
@@ -441,6 +449,7 @@ describe("pictures", () => {
   it("replaces a picture from a file, shows it, fits it, takes it out, and undo brings each step back", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
+    await openProperties();
     const img = await imageBox(session);
     await tap(centre(img.box));
     await flush();
@@ -495,6 +504,7 @@ describe("saving what was edited", () => {
   it("writes a picture that was swapped, and one that was removed", async () => {
     const { session } = await mountEditor(editPdf());
     await chooseEdit();
+    await openProperties();
     const img = (await session.content.images(session.doc.pages[0]!.id))[0]!;
     await tap(centre(img.box));
     await flush();

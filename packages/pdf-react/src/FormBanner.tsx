@@ -6,6 +6,7 @@ import { FormIcons as I } from "./formIcons";
 import { KINDS } from "./formsGeometry";
 import { PdfIcons } from "./icons";
 import { usePageTools } from "./usePageTools";
+import { PROPERTIES_KEYS } from "./shortcuts";
 
 /**
  * The form's bars and menus: the banner for people filling the form (highlight, clear, flatten, dismiss), the Prepare form
@@ -83,6 +84,9 @@ function DesignBar({ c }: { c: FormController }) {
         </button>
         <button type="button" className="pli-tool" aria-label="Delete field" title="Delete" disabled={!has} onMouseDown={keepFocus} onClick={() => c.removeSelected()}>
           {I.trash}
+        </button>
+        <button type="button" className="pli-tool" aria-label="Field properties" title={`Name, options and look of the field (${PROPERTIES_KEYS})`} disabled={!c.view} onMouseDown={keepFocus} onClick={() => c.view?.toggleProperties(true)}>
+          {PdfIcons.properties}
         </button>
         <button type="button" className="pli-tool" aria-label="Show tab order" title="Show the order Tab visits the fields in" aria-pressed={c.showOrder} onMouseDown={keepFocus} onClick={() => ((c.showOrder = !c.showOrder), c.emit())}>
           {I.order}
