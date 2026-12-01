@@ -137,7 +137,7 @@ describe("drawing annotations as SVG, in page space", () => {
     expect(text.style.fontWeight).toBe("700");
     expect(text.style.fontStyle).toBe("italic");
     expect(text.style.fontFamily).toMatch(/Helvetica|Arial|sans-serif/i);
-    const lines = qa("tspan", text);
+    const lines = qa(":scope > tspan", text);
     expect(lines.length).toBeGreaterThan(2);
     expect(lines.map((l) => l.textContent).join(" ")).toContain("epsilon");
     expect(lines[0]!.getAttribute("x")).toBe("85");

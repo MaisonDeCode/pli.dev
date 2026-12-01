@@ -1,5 +1,18 @@
 # @pli.dev/sheets
 
+## 1.4.0
+
+### Minor Changes
+
+- Typing in a dropdown cell narrows its list. In a cell that holds a dropdown, or sits under a list validation, the list opens under the cell as soon as you type and shows only the choices that contain what you typed, without regard to capitals, with those that start with it first. The arrow keys move through the matches, Enter picks the highlighted one, a click picks one, and Escape closes the list and leaves the cell as it was. Where the cell would refuse anything else (a `stop` alert, a strict dropdown) the best match is highlighted ahead, so Enter takes it; where it only warns or accepts, nothing is highlighted until you arrow into the list and Enter keeps what you typed, checked by the validation as before. A "No matches" line shows when nothing fits. The text field is a combobox over a listbox and says which option is active. In a cell that allows several choices the last item typed is what narrows the list. `filterChoices` and `typedFragment` are exported from `@pli.dev/sheets`.
+  
+  The toolbar also has a font size box, with plus and minus buttons, for the selected cells; a row grows to hold text in a large size unless it has a height of its own.
+
+### Patch Changes
+
+- @pli.dev/core@1.4.0
+  - @pli.dev/docs@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

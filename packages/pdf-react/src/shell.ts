@@ -5,13 +5,14 @@
  * choices that are not about one selection are also kept in the browser (`localStorage`, guarded: it may be missing or full)
  * so the next document starts the same.
  *
- * THE PROPERTIES PANEL: open or closed is decided here, from three things.
- * - `key`: what the panel would show now (the selected annotation, field, edit), or `null` when there is nothing to show.
- * - `manual`: the person opened it (the toolbar button, the shortcut). It then stays open until they close it, selection or not.
- * - `closedFor`: the person closed it while `key` was showing. It stays closed until they select something else (the key
- *   changes, or goes to `null` and comes back) or open it again.
- * The panel opens by itself only where there is room for it (a wide viewer): in a narrow one it is a sheet over the page, and
- * a sheet that appears whenever something is touched would be in the way.
+ * THE PROPERTIES PANEL: it is beside the pages, so opening it makes them narrower and moves what is on them. It therefore
+ * never opens because of something done on a page (picking an annotation, retyping text), as the other Pli editors never
+ * open a side panel by themselves. It is open when:
+ * - `manual`: the person opened it (the Properties button, Alt+Shift+P, the View menu). It stays open until they close it.
+ * - `key` is `ALWAYS`: a host's own panel that always has something to show. It is there from the start in a wide viewer,
+ *   until it is closed (`closedFor`).
+ * Otherwise `key` (what the panel would show: the selected annotation, field or piece of text, or `null`) only puts a dot
+ * on the Properties button. What is needed while editing is also in the bars above the pages and next to the selection.
  */
 import type { PdfSession } from "@pli.dev/pdf";
 import { Store } from "./store";
@@ -92,7 +93,7 @@ export class ShellState extends Store {
   width: number;
   /** The person opened the properties panel. */
   manual: boolean;
-  /** What the panel was showing when the person closed it. */
+  /** What the panel was showing when the person closed it (this is what keeps an `ALWAYS` panel closed). */
   closedFor: string | null = null;
 
   constructor(init: ShellInit = {}) {
@@ -143,7 +144,7 @@ export class ShellState extends Store {
   /** Is the properties panel open, for what it would show (`key`) and the size of the viewer? */
   panelOpen(key: string | null, size: ShellSize): boolean {
     if (this.manual) return true;
-    return size === "wide" && key !== null && key !== this.closedFor;
+    return size === "wide" && key === ALWAYS && this.closedFor !== ALWAYS;
   }
 
   /** Opens the panel and keeps it open until it is closed. */
@@ -155,7 +156,7 @@ export class ShellState extends Store {
     this.emit();
   }
 
-  /** Closes the panel; it stays closed while `key` (what it showed) stays selected. */
+  /** Closes the panel; `key` is what it showed. */
   closePanel(key: string | null): void {
     this.manual = false;
     this.closedFor = key;
@@ -163,7 +164,7 @@ export class ShellState extends Store {
     this.emit();
   }
 
-  /** Nothing is selected any more: selecting the same thing again is selecting something new. */
+  /** The panel has nothing to show any more. */
   forgetClosed(): void {
     if (this.closedFor === null) return;
     this.closedFor = null;

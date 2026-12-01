@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type MutableRefObject, type RefObject } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type MutableRefObject, type RefObject } from "react";
 import {
   MAX_COLS,
   MAX_ROWS,
@@ -64,6 +64,8 @@ import { ChartMarkPanel } from "./ChartMarkPanel";
 import { describeMark, labelAt, listMarks, markAt, plot3dOf, stepMark, turnedView, type MarkRef } from "./chartmarks";
 import { PictureBody, pictureAsPng, pictureBoxStyle } from "./PictureView";
 import { cardChip, hasPicker, pillsOf, textOn, type ChipKind, type Pill } from "./chips";
+import { ChoiceList, matchId } from "./ChoiceList";
+import { choiceSourceOf, matchingChoices, startingMatch, stepMatch } from "./typedChoices";
 import type { ChipCardInfo } from "./ChipCard";
 import { CfIcon } from "./icons";
 import type { CellCardInfo } from "./CellCard";
@@ -724,15 +726,21 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
   // ---- sizes ----
   const colAx0 = useMemo(() => columnAxisOf(sheet), [sheet]);
   const colAx = useMemo(() => (preview?.axis === "col" ? withSize(colAx0, sheet, "col", preview.index, preview.px) : colAx0), [colAx0, sheet, preview]);
-  // Rows with wrapped text grow to hold it, unless the sheet gives the row a height.
+  // Rows with wrapped text grow to hold it, and so do rows with text in a large size, unless the sheet gives the row a height.
   const autoRows = useMemo(() => {
     const auto = new Map<number, number>();
     for (const [address, cell] of Object.entries(sheet.cells)) {
-      if (!cell.s?.wrap || !hasContent(cell)) continue;
+      if ((!cell.s?.wrap && !cell.s?.fontSize) || !hasContent(cell)) continue;
       const m = /^([A-Z]+)(\d+)$/.exec(address)!;
       const row = Number(m[2]);
       if (sheet.rows?.[m[2]!]?.size !== undefined || sheet.rows?.[m[2]!]?.hidden) continue;
       const col = [...m[1]!].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+      if (!cell.s?.wrap) {
+        // One line: only a size that doesn't fit in the usual row makes it taller.
+        const needed = Math.round((cell.s!.fontSize! * 4) / 3 * 1.2) + 2;
+        if (needed > 20) auto.set(row, Math.max(auto.get(row) ?? 20, needed));
+        continue;
+      }
       const font = fontOf(cell.s);
       const lines = wrapLineCount(session.display(sheet.id, address).text, colAx0.size(col) - 8, (t) => textWidth(t, font));
       const line = cell.s.fontSize ? Math.round((cell.s.fontSize * 4) / 3 * 1.25) : 16;
@@ -915,6 +923,49 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     const rule = session.validationAt(sheet.id, cellAddress(row, col));
     return rule?.kind === "list" && !rule.hideArrow;
   };
+  // ---- the list of a dropdown cell, narrowed by what is typed ----
+  const listId = useId();
+  /** Typing has begun in this entry, so the list shows (a cell opened to edit what it holds shows no list until the text is changed). */
+  const [typedInList, setTypedInList] = useState(false);
+  /** The highlighted match, or -1. */
+  const [listActive, setListActive] = useState(-1);
+  useEffect(() => {
+    if (!live) setTypedInList(false);
+  }, [live]);
+  const choiceSource = useMemo(
+    () => (editing && !readOnly && edit!.from === "grid" ? choiceSourceOf(session, sheet.id, cellAddress(active.row, active.col)) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [editing, readOnly, session, sheet, active.row, active.col, revision],
+  );
+  const listShown = !!choiceSource && typedInList && !edit!.text.startsWith("=");
+  const matches = useMemo(() => (choiceSource && listShown ? matchingChoices(choiceSource, edit!.text) : []), [choiceSource, listShown, edit?.text]);
+  useEffect(() => {
+    setListActive(choiceSource && listShown ? startingMatch(matches, choiceSource, edit!.text) : -1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matches, choiceSource, listShown]);
+  const lastCount = useRef<number | null>(null);
+  useEffect(() => {
+    if (!listShown) {
+      lastCount.current = null;
+      return;
+    }
+    if (lastCount.current !== matches.length) announce(matches.length === 0 ? "No matches" : matches.length === 1 ? "1 match" : `${matches.length} matches`);
+    lastCount.current = matches.length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listShown, matches.length]);
+  /** Picks a match for the cell: it takes the value as the list's own pick does, and the entry is over. */
+  const pickMatch = (option: { value: string }) => {
+    try {
+      session.pickChoice(sheet.id, cellAddress(active.row, active.col), option.value);
+    } catch (error) {
+      reportProblem(error);
+      return;
+    }
+    onEdit(null);
+    announce(`${option.value} chosen`);
+    sinkRef.current?.focus({ preventScroll: true });
+  };
+
   /** Every header row that has filter buttons: the sheet's own filter, and each table's. */
   const filterAreas = useMemo(() => {
     const out: { table?: string; header: number; c1: number; c2: number; on(col: number): boolean; sorted(col: number): "ascending" | "descending" | undefined }[] = [];
@@ -2211,6 +2262,18 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     }
     if (live) {
       if (onAssistKey?.(e)) return;
+      if (listShown && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        if ((key === "ArrowDown" || key === "ArrowUp") && matches.length > 0) {
+          e.preventDefault();
+          setListActive((i) => stepMatch(i, matches.length, key));
+          return;
+        }
+        if (key === "Enter" && !e.shiftKey && matches[listActive]) {
+          e.preventDefault();
+          pickMatch(matches[listActive]!);
+          return;
+        }
+      }
       if (key === "Escape") {
         e.preventDefault();
         onEdit(null);
@@ -2382,6 +2445,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     if (!live && e.target.value !== "" && blocked(active.row, active.col)) return;
     onCaret?.(e.target.selectionStart ?? e.target.value.length);
     pointing.current = null;
+    setTypedInList(true);
     if (live) onEdit({ ...edit!, text: e.target.value, mode: edit!.mode });
     else if (e.target.value !== "") onEdit({ row: active.row, col: active.col, text: e.target.value, mode: "enter", from: "grid", sheet: sheet.id });
   };
@@ -2937,6 +3001,16 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
           <span>{prompt.text}</span>
         </div>
       )}
+      {editing && listShown && choiceSource && at.y + at.h > hh && at.y < size.h && at.x + at.w > hw && at.x < size.w && (
+        <ChoiceList
+          id={listId}
+          matches={matches}
+          active={listActive}
+          selected={choiceSource.selected}
+          style={{ left: Math.max(4, Math.min(at.x, size.w - 150)), minWidth: Math.min(at.w, 384), ...(at.y + at.h + 200 > size.h && at.y > 200 ? { bottom: size.h - at.y + 2 } : { top: at.y + Math.max(at.h, 20 * edit!.text.split("\n").length) + 2 }) }}
+          onPick={pickMatch}
+        />
+      )}
       {editing && edit!.from === "grid" && assist && (
         <div className="pli-grid-assist" style={{ left: Math.max(4, Math.min(at.x, size.w - 560)), ...(at.y + at.h + 300 > size.h && at.y > 300 ? { bottom: size.h - at.y + 2 } : { top: at.y + Math.max(at.h, 20 * edit!.text.split("\n").length) + 2 }) }}>
           {assist}
@@ -2956,6 +3030,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
+        {...(editing && listShown ? { role: "combobox", "aria-haspopup": "listbox", "aria-autocomplete": "list", "aria-expanded": matches.length > 0, ...(matches.length > 0 ? { "aria-controls": listId } : {}), ...(listActive >= 0 && matches[listActive] ? { "aria-activedescendant": matchId(listId, listActive) } : {}) } : {})}
         aria-label={editing ? "Cell" : `${cellAddress(active.row, active.col)}${hasContent(sheet.cells[cellAddress(active.row, active.col)]) ? ", " + session.display(sheet.id, cellAddress(active.row, active.col)).text : ", empty"}${onChipCard && cardChip(sheet.cells[cellAddress(active.row, active.col)], chips) !== undefined ? ", press Space for details" : ""}`}
         onChange={onInput}
         onSelect={(e) => {

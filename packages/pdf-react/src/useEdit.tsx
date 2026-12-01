@@ -3,13 +3,14 @@ import { keepFocus } from "@pli.dev/react";
 import type { PdfSession } from "@pli.dev/pdf";
 import { inOwnArea, inPanel, isField } from "./annotKeys";
 import { EDIT_KEY, EDIT_TOOL, EditController, type ContentEditOptions } from "./editController";
-import { EditDomLayer, EditPreviewLayer, EditToolOverlay } from "./EditLayer";
+import { EditDomLayer, EditPreviewLayer, EditToolOverlay, ThumbEdits } from "./EditLayer";
 import { EditPanel, EditsTab } from "./EditPanel";
 import { EditIcons as I } from "./editIcons";
 import type { PageContext, PdfPanel, PdfTool, PdfViewContext } from "./extensions";
 import { commandItem, commandTitle, type PdfCommand, type PdfMenus } from "./commands";
 import { MOD, registerShortcuts, type Shortcut } from "./shortcuts";
 import { useStore } from "./store";
+import { formatKey } from "./richEdit";
 
 /** The keys of the Edit tool, for the keyboard table of the documentation. */
 export function editShortcutTable(): Shortcut[] {
@@ -90,13 +91,15 @@ export interface ContentEditKit {
     tools: PdfTool[];
     /** The preview of the changes waiting for the save (SVG, in page space). */
     pageOverlay: (ctx: PageContext) => ReactNode;
+    /** The same changes on the thumbnails. */
+    thumbnailOverlay: (ctx: PageContext) => ReactNode;
     /** The in-place editor (HTML, in page space). */
     pageOverlayDom: (ctx: PageContext) => ReactNode;
     /** The Edits tab. Empty in a read-only viewer. */
     sidebar: PdfPanel[];
     /** The panel of the tool: only while the tool is on (leave it out of the props otherwise, so another right panel can show). */
     rightPanel?: (ctx: PdfViewContext) => ReactNode;
-    /** What the panel would show (the selected text or picture), or null: the viewer opens the panel when it changes. */
+    /** What the panel would show (the selected text or picture), or null: the Properties button then shows a dot. */
     rightPanelKey?: string | null;
   };
   /** The Edit button for the ribbon or the toolbar. Null in a read-only viewer. */
@@ -133,6 +136,9 @@ export function useContentEditKit(session: PdfSession, options: ContentEditOptio
   const sel = controller.selected;
   const panelKey = active && sel ? `edit:${sel.page}:${sel.kind}:${sel.id}` : null;
 
+  // Made once for the controller, so that picking text does not draw every thumbnail again.
+  const thumbnail = useMemo(() => (ctx: PageContext) => <ThumbEdits ctx={ctx} c={controller} />, [controller]);
+
   return useMemo<ContentEditKit>(() => {
     const c = controller;
     return {
@@ -140,6 +146,7 @@ export function useContentEditKit(session: PdfSession, options: ContentEditOptio
       props: {
         tools: readOnly ? [] : [tool],
         pageOverlay: (ctx) => <EditPreviewLayer ctx={ctx} c={c} />,
+        thumbnailOverlay: thumbnail,
         pageOverlayDom: (ctx) => <EditDomLayer ctx={ctx} c={c} />,
         sidebar: readOnly ? [] : [{ id: "edits", label: "Edits", icon: I.list, render: (ctx) => <EditsTab c={c} view={ctx} /> }],
         ...(active && !readOnly ? { rightPanel: (ctx: PdfViewContext) => <EditPanel c={c} view={ctx} />, rightPanelKey: panelKey } : {}),
@@ -148,7 +155,18 @@ export function useContentEditKit(session: PdfSession, options: ContentEditOptio
       menus: () => (readOnly ? {} : { Tools: [commandItem(editCommand(c))] }),
       hostProps: {
         onKeyDownCapture: (e) => {
-          if (readOnly || e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== EDIT_KEY.toLowerCase()) return;
+          if (readOnly) return;
+          // The formatting keys, for the line of page text that is selected but not being typed in (the editor has its own).
+          const format = formatKey(e);
+          if (format && c.active && !c.editing && !isField(e.target) && !inPanel(e.target) && !inOwnArea(e.target)) {
+            const done = format.type === "mark" ? c.toggleTextStyle(format.mark) : format.type === "clear" ? c.clearTextFormatting() : format.type === "size" ? c.stepTextSize(format.dir) : false;
+            if (done) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+            return;
+          }
+          if (e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== EDIT_KEY.toLowerCase()) return;
           if (isField(e.target) || inPanel(e.target) || inOwnArea(e.target)) return;
           e.preventDefault();
           e.stopPropagation();
@@ -157,5 +175,5 @@ export function useContentEditKit(session: PdfSession, options: ContentEditOptio
       },
       onToolChange: (id) => c.setToolId(id),
     };
-  }, [controller, tool, readOnly, active, panelKey]);
+  }, [controller, tool, thumbnail, readOnly, active, panelKey]);
 }

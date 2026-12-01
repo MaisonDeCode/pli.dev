@@ -1,4 +1,5 @@
 import type { Thread } from "@pli.dev/core";
+import type { TextSpan } from "./rich";
 
 /**
  * The editable layer of a PDF, as plain JSON.
@@ -167,6 +168,9 @@ export interface TextStyle {
   size: number;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  /** A line through the text. */
+  strike?: boolean;
   color: string;
   align?: "left" | "center" | "right";
 }
@@ -176,6 +180,8 @@ export type FreeTextAnnot = AnnotBase & {
   rect: Rect;
   text: string;
   style: TextStyle;
+  /** Parts of the text whose bold, italic, underline or strikethrough differs from `style` (see `rich.ts`). */
+  spans?: TextSpan[];
   fill?: string;
   stroke?: StrokeStyle;
 };
@@ -385,6 +391,12 @@ export type PageEdit = { id: string } & (
       color?: string;
       bold?: boolean;
       italic?: boolean;
+      /** A line under the new text, drawn on the page by the save. */
+      underline?: boolean;
+      /** A line through the new text, drawn on the page by the save. */
+      strike?: boolean;
+      /** Parts of the new text whose bold, italic, underline or strikethrough differs from the rest. */
+      spans?: TextSpan[];
       /** What to do when the new text is wider than the old: `none` keeps the size (and the save says so), `shrink` narrows it by up to 30%. */
       fit?: "none" | "shrink";
       /** The text that was there, kept so the edit reads well in a list (the file is the truth at save). */

@@ -93,7 +93,7 @@ Colours are `#rrggbb`. A stroke is `{ color, width, dash? }`, with `dash` as PDF
 | `addShape(page, "square" \| "circle", rect, { color?, width?, dash?, fill? })` | |
 | `addLine(page, from, to, { color?, width?, dash?, startEnd?, endEnd? })` | |
 | `addPoly(page, points, { closed?, color?, width?, dash?, fill? })` | `closed: false` makes a polyline |
-| `addFreeText(page, rect, text, { family?, size?, bold?, italic?, color?, align?, fill?, stroke? })` | Helvetica 14 black by default |
+| `addFreeText(page, rect, text, { family?, size?, bold?, italic?, underline?, strike?, spans?, color?, align?, fill?, stroke? })` | Helvetica 14 black by default. [Formatting part of a text box](#formatting-part-of-a-text-box) |
 | `addNote(page, x, y, text, { icon?, color? })` | A note without a conversation; for one with replies see [Collaboration](/pdf/collaboration/#comments) |
 | `addStamp(page, rect, stamp)` | `stamp` is a standard name (`"Approved"`), `{ name, label?, color? }` or `{ picture }` |
 | `addSignature(page, rect, signature)` | `{ mode: "draw", strokes }`, `{ mode: "type", text, font? }` or `{ mode: "image", picture }` |
@@ -109,7 +109,7 @@ To change what exists:
 |---|---|
 | `get(id)`, `list(page)`, `at(page, point, tolerance?)`, `bounds(id)` | Read one, read a page's (bottom to top), find the top one at a point, the box around one |
 | `update(id, patch)` | Change any properties. `modified` is set |
-| `restyle(id, { color?, width?, dash?, fill?, opacity?, size?, family?, bold?, italic?, align? })` | Change what applies to the kind: `fill: null` takes the fill off, `size` and the rest are for text boxes |
+| `restyle(id, { color?, width?, dash?, fill?, opacity?, size?, family?, bold?, italic?, underline?, strike?, align? })` | Change what applies to the kind: `fill: null` takes the fill off, `size` and the rest are for text boxes. A format given here applies to the whole box |
 | `setText(id, text)` | A text box's text, a typed signature's name, or the comment text |
 | `moveBy(ids, dx, dy)`, `resize(id, rect)` | Move several; stretch one so that what covered its box covers `rect` |
 | `reorder(id, after)`, `bringToFront(id)`, `sendToBack(id)` | Drawing order |
@@ -171,6 +171,22 @@ If you give the editor a `storage` client, it keeps a picture the person adds as
 
 ### Fonts for text boxes
 
+### Formatting part of a text box
+
+A text box's `style` says what all of its text looks like, including `bold`, `italic`, `underline` and `strike`. `spans` lists the parts that differ, counting characters of `text`:
+
+```json
+{ "type": "freetext", "rect": { "x": 72, "y": 400, "w": 200, "h": 40 }, "text": "Pay by Friday",
+  "style": { "family": "Helvetica", "size": 14, "color": "#222222" },
+  "spans": [{ "start": 7, "end": 13, "bold": true, "underline": true }] }
+```
+
+The save draws the box with a font for each weight and slant, and draws underline and strikethrough as thin lines, so every reader shows them. It also writes the box's rich text (`/RC`), which is how PDF records that parts of a box differ, and a private copy that Pli reads back, so the box can be edited again as it was. If another program changes the text of the box, Pli drops that copy and reads the box with one look. When you change only the string (`setText`, or `update` with a new `text`), formatting stays on the characters it was put on.
+
+`richText`, `setMark`, `textSegments` and the other helpers in `@pli.dev/pdf` work on this shape if you build your own editor.
+
+Font, size, colour and alignment are for the whole box.
+
 Text boxes and typed signatures use the standard fonts (Helvetica, Times, Courier) with no setup, and these draw Western European text. Other characters would be written as `?`; the save warns, and you pass the font file: `session.save({ fonts: { Lora: bytes, "Lora bold": boldBytes } })`. See [Files](/pdf/files/#fonts).
 
 ## Replies and comments
@@ -191,7 +207,7 @@ A conversation about an annotation is a comment thread, as in the other Pli edit
 
 ## The editor
 
-`PdfEditor` ([The PDF editor](/pdf/ready-made-ui/)) includes these tools. `AnnotatedPdf` is [`PliPdf`](/pdf/viewing/) with only the annotation tools. It has one ribbon of tools, a text bar for text boxes (font, size, bold, italic, colours, alignment, border), the Insert, Edit, View, Format and Tools entries of the [menu bar](/pdf/toolbar/), a properties panel on the right (it opens when something is selected, and from the Properties button: [Layout and panels](/pdf/ready-made-ui/#layout-and-panels)), and Comments and Annotations lists in the sidebar. Pass `annotations={{ … }}` to either with the options below.
+`PdfEditor` ([The PDF editor](/pdf/ready-made-ui/)) includes these tools. `AnnotatedPdf` is [`PliPdf`](/pdf/viewing/) with only the annotation tools. It has one ribbon of tools, a text bar for text boxes (font, size, bold, italic, colours, alignment, border), the Insert, Edit, View, Format and Tools entries of the [menu bar](/pdf/toolbar/), a properties panel on the right (opened from the Properties button or the bar over a selection: [Layout and panels](/pdf/ready-made-ui/#layout-and-panels)), and Comments and Annotations lists in the sidebar. Pass `annotations={{ … }}` to either with the options below.
 
 ```tsx
 import { AnnotatedPdf } from "@pli.dev/pdf-react";

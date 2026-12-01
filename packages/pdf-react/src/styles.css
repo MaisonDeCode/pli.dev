@@ -280,6 +280,9 @@
 
 /* Layers on the page */
 .pli-pdf-blend-layer { mix-blend-mode: multiply; }
+.pli-pdf-thumb-layer { position: absolute; left: 0; top: 0; overflow: hidden; transform-origin: 0 0; pointer-events: none; }
+.pli-pdf-thumb-layer * { pointer-events: none; }
+.pli-pdf-thumb-blend { mix-blend-mode: multiply; }
 .pli-pdf-annot[data-pointer] { cursor: pointer; }
 .pli-pdf-selbox { stroke: var(--pli-pdf-blue); fill: none; }
 .pli-pdf-selbox[data-locked] { stroke: var(--pli-pdf-muted); }
@@ -289,7 +292,7 @@
 .pli-pdf-interact[data-tool="select"] { touch-action: pan-x pan-y; }
 .pli-pdf[data-annot-selected] .pli-pdf-interact[data-tool="select"] { touch-action: none; }
 .pli-pdf-overlay-dom:has(.pli-pdf-text-editor) { z-index: 3; }
-.pli-pdf-text-editor { position: absolute; box-sizing: border-box; margin: 0; resize: none; overflow: hidden; border-radius: 0; outline: 1.5px solid var(--pli-pdf-blue); outline-offset: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pli-pdf-text-editor { position: absolute; box-sizing: border-box; margin: 0; overflow: hidden; border-radius: 0; outline: 1.5px solid var(--pli-pdf-blue); outline-offset: 0; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; user-select: text; text-align: left; }
 
 /* Floating panels */
 .pli-pdf-popover { position: fixed; z-index: var(--pli-pdf-z-popover); box-sizing: border-box; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; padding: 0.5rem; background: var(--pli-bg); color: var(--pli-pdf-text); border: 1px solid var(--pli-pdf-line); border-radius: 10px; box-shadow: var(--pli-pdf-shadow); font-size: 13px; }
@@ -612,7 +615,10 @@
 .pli-edit-new { pointer-events: none; }
 .pli-edit-preview { pointer-events: none; }
 .pli-pdf-overlay-dom:has(.pli-edit-editor) { z-index: 3; }
-.pli-edit-editor { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0; resize: none; overflow: hidden; white-space: pre; background: #fff; outline: 1.5px solid var(--pli-pdf-blue); outline-offset: 1px; transform-origin: 0 0; }
+.pli-pdf-bartext { width: auto; padding-inline: 0.6rem; white-space: nowrap; font-size: 13px; }
+.pli-pdf-barhint { flex: none; align-self: center; padding-inline: 0.6rem; font-size: 13px; white-space: nowrap; color: var(--pli-pdf-muted); }
+.pli-pdf-barwarn { padding-inline: 0.35rem; font-size: 13px; white-space: nowrap; }
+.pli-edit-editor { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0; overflow: hidden; white-space: pre; background: #fff; outline: 1.5px solid var(--pli-pdf-blue); outline-offset: 1px; transform-origin: 0 0; cursor: text; user-select: text; text-align: left; }
 .pli-edit-tip { position: absolute; z-index: 4; box-sizing: border-box; background: #202124; color: #fff; border-radius: 4px; line-height: 1.3; pointer-events: none; }
 .pli-edit-props { display: grid; gap: 0.7rem; padding: 0.75rem; }
 .pli-edit-reason { margin: 0; color: var(--pli-pdf-muted); }

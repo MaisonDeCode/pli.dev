@@ -6,7 +6,11 @@ import { blur, byLabel, choose, click, control, drag, dragOn, flush, fixture, fo
 
 useFormsHost();
 
-const startDesign = () => togglePrepareForm();
+/** Prepare form, with the properties panel open (it does not open by itself). */
+const startDesign = async () => {
+  await togglePrepareForm();
+  await openProperties();
+};
 const prop = (label: string): HTMLInputElement => {
   const l = qa<HTMLLabelElement>(".pli-form-props label").find((x) => x.textContent === label);
   if (!l) throw new Error(`no property labelled ${label}: ${qa(".pli-form-props label").map((x) => x.textContent).join(", ")}`);
@@ -20,7 +24,7 @@ describe("Prepare form", () => {
   it("is a switch in the Tools menu (and the Form menu); it shows the bar, frames over the widgets and the panel", async () => {
     const { c } = await mount();
     expect(document.querySelector(".pli-pdf-designbar")).toBeNull();
-    await startDesign();
+    await togglePrepareForm();
     expect(c().designing).toBe(true);
     expect(bar().getAttribute("role")).toBe("toolbar");
     // the fill-in banner gives way to the design bar
@@ -35,7 +39,7 @@ describe("Prepare form", () => {
     expect(c().designing).toBe(false);
     expect(qa(".pli-form-design")).toHaveLength(0);
     expect(document.querySelector(".pli-pdf-formbar")).not.toBeNull();
-    expect(document.querySelector(".pli-pdf-right")).toBeNull();
+    expect(document.querySelector(".pli-form-props")).toBeNull();
   });
 
   it("Done closes it", async () => {

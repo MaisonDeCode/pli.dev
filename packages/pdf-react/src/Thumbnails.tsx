@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import type { Page } from "@pli.dev/pdf";
+import type { FormField, Page } from "@pli.dev/pdf";
+import { ThumbLayers, fieldsByPage, type ThumbLayerSource } from "./ThumbLayers";
 import { canvasScale, normRotation, turnedSize } from "./geometry";
 import type { PageSources } from "./engine";
 import type { RenderQueue } from "./renderQueue";
@@ -23,8 +24,11 @@ export function thumbSize(page: Pick<Page, "width" | "height" | "rotate">, box: 
   return { width: Math.round(t.width * scale), height: Math.round(t.height * scale), scale };
 }
 
-/** One page's picture, drawn small and kept. Used by the sidebar and the organise view. */
-export const Thumb = memo(function Thumb({ pages, queue, page, dpr, box }: { pages: PageSources; queue: RenderQueue; page: Page; dpr: number; box?: { width: number; height: number } }) {
+/**
+ * One page, drawn small. Used by the sidebar and the organise view. The picture of the file's page is drawn once and kept;
+ * `layers` draws over it what was done to the page since (see `ThumbLayers.tsx`).
+ */
+export const Thumb = memo(function Thumb({ pages, queue, page, dpr, box, layers, index = 0, fields }: { pages: PageSources; queue: RenderQueue; page: Page; dpr: number; box?: { width: number; height: number }; layers?: ThumbLayerSource; index?: number; fields?: readonly FormField[] }) {
   const holder = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
   const key = pages.key(page);
@@ -69,7 +73,8 @@ export const Thumb = memo(function Thumb({ pages, queue, page, dpr, box }: { pag
   return (
     <div className="pli-pdf-thumb-page" style={{ width: size.width, height: size.height }} data-ready={ready ? "" : undefined} data-blank={page.from ? undefined : ""} data-rotation={rotation}>
       <div ref={holder} className="pli-pdf-canvas-holder" />
-      {!page.from && <span className="pli-pdf-thumb-blank">Blank</span>}
+      {layers && <ThumbLayers source={layers} page={page} index={index} rotation={rotation} scale={size.scale} fields={fields} />}
+      {!page.from && !(layers && (page.annots.length > 0 || fields?.length)) && <span className="pli-pdf-thumb-blank">Blank</span>}
     </div>
   );
 });
@@ -90,11 +95,15 @@ export interface ThumbnailsProps {
   className?: string;
   /** The page tools: with them pages can be dragged to a new place, files dropped between them, and the page menu opened. */
   tools?: PageTools;
+  /** What was done to the pages, drawn over their pictures: without it a thumbnail shows the page as its file has it. */
+  layers?: ThumbLayerSource;
 }
 
 /** The pages down the left side: small pictures with numbers, click to go there, shift and ctrl/cmd to select several. */
-export function Thumbnails({ pages, queue, list, current, selected, onGo, onSelect, dpr = 1, height = 600, className, tools }: ThumbnailsProps) {
+export function Thumbnails({ pages, queue, list, current, selected, onGo, onSelect, dpr = 1, height = 600, className, tools, layers }: ThumbnailsProps) {
   useStore(tools ?? NO_STORE);
+  const fields = layers?.session.doc.fields;
+  const fieldsOn = useMemo(() => fieldsByPage(fields ?? []), [fields]);
   const editable = !!tools && !tools.readOnly;
   const ref = useRef<HTMLDivElement>(null);
   const [drop, setDrop] = useState<number | null>(null);
@@ -318,7 +327,7 @@ export function Thumbnails({ pages, queue, list, current, selected, onGo, onSele
                 onDragStart={(e) => onDragStart(e, i)}
                 onDragEnd={onDragEnd}
               >
-                <Thumb pages={pages} queue={queue} page={page} dpr={dpr} />
+                <Thumb pages={pages} queue={queue} page={page} dpr={dpr} layers={layers} index={i} fields={fieldsOn.get(page.id)} />
                 <span className="pli-pdf-thumb-label">{label}</span>
               </div>
             );

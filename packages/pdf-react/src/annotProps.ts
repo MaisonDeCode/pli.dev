@@ -1,4 +1,5 @@
 import type { Annotation, LineEnd, StrokeStyle, TextStyle } from "@pli.dev/pdf";
+import { TEXT_MARKS, dropMarks } from "@pli.dev/pdf";
 
 /**
  * Reading and changing the look of an annotation without knowing its type: the properties panel, the compact bar and the tool
@@ -140,5 +141,9 @@ export function withText(a: Annotation, patch: Partial<TextStyle>): Partial<Anno
   if (a.type !== "freetext") return {};
   const style: Record<string, unknown> = { ...a.style, ...patch };
   for (const k of Object.keys(style)) if (style[k] === undefined || style[k] === false) delete style[k];
-  return { style } as Partial<Annotation>;
+  // What is said about the whole box applies to all of it: parts that differed in that mark no longer do.
+  const said = TEXT_MARKS.filter((mark) => mark in patch);
+  if (said.length === 0 || !a.spans) return { style } as Partial<Annotation>;
+  const spans = dropMarks(a.spans, said);
+  return { style, spans: spans.length ? spans : undefined } as Partial<Annotation>;
 }

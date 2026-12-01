@@ -10,9 +10,10 @@ import { PdfDict, PdfRef, PdfStream, isArray, isDict, isName, isStream, isString
 import { jpegInfo } from "../image";
 import { extractText } from "../text";
 import type { PageText } from "../content/text";
+import { TEXT_MARKS, cleanSpans, type TextMarks } from "../rich";
 import type { Annotation, AnnotBase, AnnotReply, FreeTextAnnot, LineEnd, NoteAnnot, Page, PdfAnchor, PdfPicture, Pt, Rect, StrokeStyle, TextStyle } from "../model";
 import { anchorOf, ptFromPdf, rectFromPdf, type Box } from "./geometry";
-import { PLI_AUTHOR, PLI_BORDER, PLI_SIGNATURE, PLI_STAMP } from "./keys";
+import { PLI_AUTHOR, PLI_BORDER, PLI_RICH, PLI_SIGNATURE, PLI_STAMP } from "./keys";
 import { base64Encode, colorFromArray, dictOf, encodePng, nameOf, num, numbers, parseDate, stringOf, type Resolver } from "./util";
 
 export interface ReadEnv {
@@ -321,11 +322,35 @@ function readTextStyle(env: ReadEnv, d: PdfDict): TextStyle {
       if (bold) style.bold = true;
       if (italic) style.italic = true;
     }
+    const decoration = /text-decoration:\s*([^;]*)/i.exec(ds)?.[1] ?? "";
+    if (/underline/i.test(decoration)) style.underline = true;
+    if (/line-through/i.test(decoration)) style.strike = true;
   }
   const q = num(src.get(d.get("Q")));
   if (q === 1) style.align = "center";
   else if (q === 2) style.align = "right";
   return style;
+}
+
+/**
+ * The parts of a text box that differ, as Pli saved them. They are used only while the text is still the one they were saved
+ * with: another editor that changed it left offsets that mean nothing any more.
+ */
+function readRich(src: Resolver, d: PdfDict, out: FreeTextAnnot): void {
+  const raw = stringOf(src, d.get(PLI_RICH));
+  if (!raw) return;
+  try {
+    const saved = JSON.parse(raw) as { t?: unknown; b?: TextMarks; s?: unknown };
+    if (typeof saved.t !== "string" || normalizeNewlines(saved.t) !== normalizeNewlines(out.text)) return;
+    for (const mark of TEXT_MARKS) {
+      if (saved.b?.[mark] === true) out.style[mark] = true;
+      else if (saved.b?.[mark] === false) delete out.style[mark];
+    }
+    const spans = cleanSpans(saved.s, out.text.length);
+    if (spans) out.spans = spans;
+  } catch {
+    // not ours after all: the box keeps the one look its default appearance gives
+  }
 }
 
 // ---- One annotation -------------------------------------------------------------------------------------------
@@ -447,6 +472,7 @@ export function readAnnotation(env: ReadEnv, ref: PdfRef, d: PdfDict): Annotatio
       const borderColor = stringOf(src, d.get(PLI_BORDER)) ?? "#000000";
       const out: FreeTextAnnot = { ...base, type: "freetext", rect: box, text, style };
       delete out.contents;
+      readRich(src, d, out);
       if (c) out.fill = c;
       if (width !== undefined && width > 0) {
         const dash = strokeOf(env, d, borderColor, width).dash;

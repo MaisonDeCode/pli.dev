@@ -1,5 +1,29 @@
 # @pli.dev/pdf
 
+## 1.4.0
+
+### Minor Changes
+
+- Fixes to the PDF editor.
+  
+  - **Thumbnails show each page as it is now**: annotations, retyped text and swapped pictures, applied redactions and form values, after undo and redo and changes from other people, in the sidebar and in Organise pages. An applied redaction now also shows on the page itself before the file is saved.
+  - **The properties panel no longer opens by itself**, so editing never moves the page. A dot on the Properties button says it has something to show, and the bar over a selected annotation and the Prepare form bar have a button that opens it. The text bar is now always there while the file can be edited, and has the actions for a picked line of text or picture.
+  - **Formatting keys work while you edit text**, in text boxes and in retyped page text: bold, italic, underline, strikethrough (on the selection, or on what you type next), clear, size, alignment of text boxes, and undo inside the field. The saved PDF keeps the formatting, and text boxes read it back. The engine gains `underline`, `strike` and `spans` on text boxes and text edits.
+  - Cmd/Ctrl+S and P work while you type: what is typed is kept first. Before, the browser saved or printed the web page.
+  - A text box can be reopened with a double click in real browsers (it closed as it opened), and finishing one with the keyboard keeps the focus in the editor.
+  
+  If your app builds on the editor:
+  
+  - `rightPanelKey` now only puts a dot on the Properties button. A panel without a key still starts open.
+  - The two text editors are `contenteditable` elements (`.pli-pdf-text-editor`, `.pli-edit-editor`), no longer `textarea`s. Styles or tests that expected a `textarea` need updating.
+  - If you draw your own `pageOverlay`, pass `thumbnailOverlay` too so thumbnails show it.
+  - `PdfViewContext` has `toggleProperties(open?)` and `fileCommand(command)`, and the kits' props include `thumbnailOverlay`.
+
+### Patch Changes
+
+- @pli.dev/core@1.4.0
+  - @pli.dev/docs@1.4.0
+
 ## 1.3.0
 
 ### Patch Changes

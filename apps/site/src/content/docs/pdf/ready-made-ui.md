@@ -56,10 +56,10 @@ The editor fills its parent, so give the parent a height. [Get started](/pdf/get
 - **Title row** and **menu bar** on top, as in Pli.Documents, Sheets and Decks. The title row has the document's name (click to rename) with a dot while there are unsaved changes, who else is here when there is a room, **Comments**, your `actions` and **Share** (when you give `onShare`), with `startActions` before the name and `endActions` after Share. The menus are File, Edit, View, Insert, Format, Tools and Help. [Toolbar and menus](/pdf/toolbar/) covers them all, with a table of what each editor has and why a function is or is not in a PDF editor.
 - **Tools row** under the menu bar: the annotation tools in one row, and the **Edit text and pictures** tool. There is no toolbar above it. Every command the toolbar used to have (Undo and Redo, Print, the sidebar, zoom, fit, layout, turn the view, go to a page, find, full screen, the properties panel, the Form menu, Save) is in the menu bar with its key, and the page and the zoom are in the status bar. `topToolbar` brings the toolbar back.
 - **Status bar**: a slim pill at the bottom of the pages. It shows the page the reader is on (**1 / 12**; click it and type a page, Enter goes there, Esc gives up), zoom out, the zoom (**109%**, a list of 10% to 800%, **Fit width**, **Fit page**, **Actual size**), zoom in, and the **Properties** button (with a dot while a panel is waiting). `statusBar={false}` leaves it out.
-- **Text bar** under the ribbon, only while there is text to format. For a text box it has font, size, bold, italic, text colour, fill, alignment and border. For text edited with the Edit tool it has font, size, bold, italic and colour.
+- **Text bar** under the ribbon, there whenever the file can be edited, so that picking text never pushes the page down. For a text box it has font, size, bold, italic, underline, strikethrough, text colour, fill, alignment and border. For a line of text picked with the Edit tool it has font, size, the same four formats, colour, **Shrink to fit**, what a save would warn about and **Keep original**. For a picture picked with the Edit tool it has **Replace picture…**, **Delete picture**, how a new picture fits and **Keep original**. With nothing picked its format buttons are greyed.
 - **Sidebar** on the left: Thumbnails, Outline (bookmarks), Comments, Annotations and Edits (the text and picture changes waiting for the save). The thumbnails and the **Organise pages** view are the [page tools](/pdf/pages/#in-the-viewer). It can be folded away and dragged wider or narrower. See [Layout and panels](#layout-and-panels).
 - **Pages** in the middle, with the text selectable and annotations and form fields drawn on top.
-- **Properties panel** on the right for what is selected: colour, line, fill, order, comment, and Align and Distribute when several are selected. While **Prepare form** is on, it shows the properties of the selected form field instead. While the Edit tool is on, it shows the choices for the picture and *Shrink to fit* for text. (The font, size, style and alignment of text are in the text bar.) It is only there when it has something to show. See [Layout and panels](#layout-and-panels).
+- **Properties panel** on the right for what is selected: colour, line, fill, order, comment, and Align and Distribute when several are selected. While **Prepare form** is on, it shows the properties of the selected form field instead. While the Edit tool is on, it shows the choices for the picture and *Shrink to fit* for text. (The font, size, style and alignment of text are in the text bar.) You open it when you want it. See [Layout and panels](#layout-and-panels).
 - **A form bar** above the pages when the file has form fields.
 - **Find and replace**: the find bar can replace text (Ctrl or ⌘ with H), with a count, one undo step and a report of what it could not replace. See [Toolbar and menus](/pdf/toolbar/#find-and-replace).
 
@@ -67,10 +67,16 @@ The editor fills its parent, so give the parent a height. [Get started](/pdf/get
 
 The editor is a row: the sidebar, the pages and the properties panel. The pages take whatever room the two panels leave, and the panels never cover each other, so the sidebar's tabs and lists can always be reached.
 
-The properties panel is not always open. It opens by itself when something is selected that it can show: an annotation, a form field in Prepare form, or a text or picture edit. It closes when nothing is selected. Choosing a drawing tool does not open it, because it would cover the page you are about to draw on. Press **Properties** to set how the tool draws.
+You open the properties panel when you want it. It never opens because of something you did on a page. It sits beside the pages, so opening it makes them narrower, and a panel that appeared while you were typing or picking something would move the page under your pointer. The other Pli editors work the same way. While something is selected that the panel can show, the **Properties** button has a small dot.
 
-- Close it with the close button in its header, or with Esc while the focus is inside it. If you close it while something is selected, it stays closed until you select something else.
-- Open it by hand with the **Properties** button of the status bar (also View > Show properties panel), or with Alt+Shift+P (Option+Shift+P on a Mac). Opened by hand, it stays open until you close it, even with nothing selected, and shows a short note and how many annotations the document has. The button shows a small dot while something is selected and the panel is closed.
+What you need while editing is also on the page or just above it:
+
+- the text bar has the formats, and the actions for a picked line of text or picture;
+- the small bar over a selected annotation has colours, comment, duplicate, delete and **All properties**, which opens the panel;
+- the Prepare form bar has **Field properties**, which opens the panel for the selected field.
+
+- Close it with the close button in its header, or with Esc while the focus is inside it.
+- Open it with the **Properties** button of the status bar (also View > Show properties panel), or with Alt+Shift+P (Option+Shift+P on a Mac). It stays open until you close it, whatever is selected. With nothing selected it shows a short note and how many annotations the document has.
 - It remembers your choice. The choice is kept for the document while the editor is open (also if the editor is shown again), and in the browser for the next document.
 - A read-only editor has no panel and no button.
 
@@ -80,8 +86,8 @@ Narrow editors. The layout follows the width of the editor itself, not the windo
 
 | Width of the editor | Sidebar | Properties panel |
 |---|---|---|
-| 900 pixels or more | Next to the pages | Next to the pages; opens by itself |
-| 640 to 899 | Next to the pages (never more than 40%) | A sheet over the right edge with a dimmed backdrop. It does not open by itself; the Properties button shows a dot when something is selected. Click the backdrop, press Esc or use the close button to dismiss it |
+| 900 pixels or more | Next to the pages | Next to the pages |
+| 640 to 899 | Next to the pages (never more than 40%) | A sheet over the right edge with a dimmed backdrop. Click the backdrop, press Esc or use the close button to dismiss it |
 | Under 640 | A drawer over the left edge, closed to start with. The button is always there; the backdrop and Esc close it | A sheet from the bottom edge. Only one of the drawer and the sheet is open at a time |
 
 The bars (tools row, optional toolbar, text bar, page tools) keep one row and scroll sideways when the editor is narrow, with a fade at the end that has more. The wheel, a swipe, Left and Right and Tab move along them, and the tool you choose scrolls into view. The menu bar, the title row, the form bar and the find bar wrap. On a phone the menus open full width under the bar. The shape of the bars and of the editor's frame (a rounded pill, 20px, a rounded frame) comes from the variables shared with Docs, Sheets and Decks (`--pli-chrome-radius`, `--pli-frame-radius`, ..., or `data-pli-chrome="square"`): see [Shared interface](/platform/shared-ui/#the-shape-of-the-chrome). Menus, popovers and dialogs stay inside the screen; toasts are above them.
@@ -171,7 +177,7 @@ Places to add your own (see [Extension points](#extension-points)):
 |---|---|
 | `tools`, `tool`, `onToolChange` | Your tools, added to the built-in ones. `tool` is the active one (controlled), or leave it out and the editor keeps it |
 | `toolbar`, `host`, `sidebar`, `rightPanel` | More toolbar content (shown with `topToolbar`), parts that must be on screen with or without a toolbar (dialogs, a file input, live messages), more sidebar tabs, a panel on the right. Yours are added to the editor's, except `rightPanel`, which replaces it |
-| `rightPanelKey` | What your `rightPanel` would show now, as a string (the ids of what is selected), or `null` for nothing. The panel opens by itself when it changes to something it has not been closed for, and the Properties button shows a dot while it waits. Leave it out for a panel that always has something to show: it then starts open, and the person can close it and bring it back with the button |
+| `rightPanelKey` | What your `rightPanel` would show now, as a string (the ids of what is selected), or `null` for nothing. While it is not `null` and the panel is closed, the Properties button shows a dot. It does not open the panel. Leave it out for a panel that always has something to show: it then starts open in a wide editor, and the person can close it and bring it back with the button |
 | `ribbon`, `banner` | A row under the menu bar (and the toolbar, when it is on), and a slot between it and the pages. When you give one, it replaces the editor's |
 | `findActions(find, view)` | More buttons in the find bar, next to Close. The editor puts "Redact all matches" there; yours replaces it |
 | `pageOverlay`, `pageOverlayDom`, `pageOverlayBlend` | SVG, HTML and multiplied SVG drawn in each page, in page space. Added to the editor's |
@@ -324,6 +330,7 @@ Tests send touch events by hand to cover these, but they have not been tried on 
 | `usePageToolsKit(options)` | The controllers behind the thumbnails and the File menu (`tools`, `files`, `outline`, `notices`); `PliPdf` makes one for you, and `usePageTools()` inside the viewer gives it to your own components |
 | `Thumbnails`, `OrganiseGrid`, `Outline`, `PageToolbar`, `PageDialogs`, `FileMenu`, `SaveButton`, `FindBar`, `PdfToolbar`, `PdfStatusBar`, `PageView` | The pieces of the viewer, for your own layout |
 | `buildCommands`, `buildMenus`, `LiveMenuBar`, `TitleBar`, `CommandButton`, `commandItem`, `mergeMenus`, `weaveMenus` | The commands the toolbar and the menus are made from, and the menu bar and title row, for your own layout |
+| `formatKey`, `textShortcutTable` | Which format a key press asks for while text is being written, and the table of those keys |
 | `FormatBar`, `formatMenu`, `ReplaceRow`, `useReplace`, `ShortcutsDialog`, `PropertiesDialog`, `WordCountDialog` | The text bar, find and replace, and the dialogs of Help and Tools |
 
 A viewer with only the annotation tools, in your own layout:

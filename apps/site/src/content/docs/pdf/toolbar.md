@@ -9,7 +9,7 @@ description: "The title row, menu bar, tools row, status bar, optional toolbar a
 Title row    your startActions | name of the file | who is here | Comments | your actions | Share | your endActions
 Menu bar     File  Edit  View  Insert  Format  Tools  Help
 Tools row    the annotation tools, and Edit text and pictures
-Text bar     font, size, bold, italic, colours, alignment, border (only while there is text to format)
+Text bar     font, size, bold, italic, underline, strikethrough, colours, alignment, border (greyed with nothing picked)
 Pages
 Status bar   (a pill over the pages)  1 / 12 | - 109% + | properties
 ```
@@ -107,22 +107,27 @@ Full screen asks the browser (the Fullscreen API) to show the editor on the whol
 
 ## The text bar
 
-The text bar sits under the ribbon and shows only while there is text to format:
+The text bar sits under the ribbon. It is there whenever the file can be edited, as the formatting row of Documents is: a bar that came and went would push the page up and down while you work. What it holds follows what you have picked:
 
 - a text box is selected or being typed in, or the Text box tool is on and nothing is selected (the next box gets what you choose, and the tool remembers it);
-- the **Edit text and pictures** tool has a piece of the page's text selected.
+- the **Edit text and pictures** tool has a piece of the page's text selected (this comes first when a text box is still selected too);
+- the Edit tool has a picture selected: **Replace picture…**, **Delete picture**, how a new picture fits, and **Keep original**;
+- nothing of these: the format buttons are greyed. A read-only editor has no bar.
 
 | Control | Text box | Text of the page (Edit tool) |
 |---|---|---|
 | Font (the shared `FontPicker`, with the families of the `fonts` prop) | yes | yes |
 | Size (the box, and the two step buttons) | yes | yes |
-| Bold, Italic (Ctrl or ⌘ with B and I for a text box) | yes | yes |
+| Bold, Italic, Underline, Strikethrough, with [their keys](/pdf/shortcuts/#formatting-text) | yes | yes |
 | Text colour (the shared `ColorPicker`) | yes | yes |
 | Fill colour: the highlight behind a text box | yes | no: the page's text has no background of its own |
 | Align left, centre, right | yes | no: the file places each piece of text |
 | Border width | yes | no |
+| Shrink to fit, what a save would warn about, Keep original | no | yes |
 
-Every change is one undo step, and choices made one after another are one step, as in the properties panel. The properties panel does not repeat what the bar has: the font, size, style and alignment of a text box, or the font, size, style and colour of edited text. It keeps the rest (colour of lines, opacity, line style, lock, order, comment, *Shrink to fit*).
+Every change is one undo step, and choices made one after another are one step, as in the properties panel. While you type, the four formats apply to the selected text, or to what you type next. With a text box or a line of text selected and not being typed in, they apply to all of it. Font, size, colour, fill, alignment and border are for the whole box or line.
+
+The properties panel does not repeat the font, size, style and alignment of a text box, or the font, size, style and colour of edited text. It keeps the rest (colour of lines, opacity, line style, lock, order, comment).
 
 ## Find and replace
 
@@ -166,9 +171,9 @@ File > Document properties shows the title, author, subject and keywords (editab
 | Function | In Documents, Sheets, Decks | In Pli.PDF |
 |---|---|---|
 | Font family and size | `FontPicker` and a size box with steps | Shared: the text bar for text boxes and for edited text, with the families of the `fonts` registry |
-| Bold, italic | Toolbar, `Ctrl+B`, `Ctrl+I` | Shared: text bar, Format menu and the keys, for text boxes |
-| Underline, strikethrough | Toolbar or menu | Not applicable to text boxes and edited text: a PDF text box has a font, size, colour and alignment but no underline or strikethrough. To underline or strike through words already on the page, use the Underline and Strikethrough markup tools (Insert > Mark up text) |
-| Superscript, subscript, small caps | Documents, Decks | Not applicable: a PDF text box has no such style |
+| Bold, italic | Toolbar, `Ctrl+B`, `Ctrl+I` | Shared: text bar, Format menu and the keys, for text boxes and edited page text, on part of the text or all of it |
+| Underline, strikethrough | Toolbar, `Ctrl+U`, `Ctrl+Shift+X` | Shared: the same places and keys. A PDF has no underlined text, so the save draws a thin line under or through the letters. To mark words that are already on the page, without retyping them, use the Underline and Strikethrough markup tools (Insert > Mark up text) |
+| Superscript, subscript, small caps | Documents, Decks | Not offered: a text box and a rewritten line of page text have one size and one baseline |
 | Text colour | `ColorPicker` | Shared |
 | Highlight colour | `ColorPicker` | Shared as **Fill colour** (the background of a text box). For text already on the page the Highlight markup tool and its colour menu |
 | Alignment | Left, centre, right, justify | Left, centre, right (shared icons). Justify is not applicable: the PDF text box has no justified alignment |

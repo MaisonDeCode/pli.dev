@@ -107,6 +107,7 @@ import { TableStyleDialog } from "./TableStyleDialog";
 import { BAR_COLORS, COLOR_SCALES, ICON_SET_LABELS, colorScaleRule, evenSteps } from "./rules";
 import { FormatIcons } from "./toolbarIcons";
 import { hasPicker, type ChipKind } from "./chips";
+import { FontSizeBox } from "./FontSizeBox";
 import { FormulaAssistView } from "./FormulaAssist";
 import { useSheetRevision } from "./hooks";
 import { CollabIcons } from "@pli.dev/react";
@@ -2319,6 +2320,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
           <button type="button" className="pli-tool" aria-label="Increase decimal places" title="More decimals" disabled={readOnly} onMouseDown={keepFocus} onClick={() => format(stepDecimals(cell?.fmt, 1))}>.00→</button>
           <span className="pli-sheet-sep" />
           <FontPicker value={s.fontFamily} defaultLabel="Calibri" label="Font" disabled={readOnly} onChange={(family) => style({ fontFamily: family })} />
+          <FontSizeBox value={s.fontSize} disabled={readOnly} onChange={(size) => style({ fontSize: size })} />
           <button type="button" className="pli-tool" aria-label="Bold" title="Bold (Ctrl+B)" aria-pressed={!!s.bold} disabled={readOnly} onMouseDown={keepFocus} onClick={() => toggle("bold")}><b>B</b></button>
           <button type="button" className="pli-tool" aria-label="Italic" title="Italic (Ctrl+I)" aria-pressed={!!s.italic} disabled={readOnly} onMouseDown={keepFocus} onClick={() => toggle("italic")}><i>I</i></button>
           <button type="button" className="pli-tool" aria-label="Underline" title="Underline (Ctrl+U)" aria-pressed={!!s.underline} disabled={readOnly} onMouseDown={keepFocus} onClick={() => toggle("underline")}><u>U</u></button>

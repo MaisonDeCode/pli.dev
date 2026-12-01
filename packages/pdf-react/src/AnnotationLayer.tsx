@@ -1,9 +1,10 @@
-import { memo, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { memo, useId, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { fontStack, type FontRegistry } from "@pli.dev/core";
 import { useDocumentFonts, useFonts } from "@pli.dev/react";
-import type { Annotation, FreeTextAnnot, LineAnnot, Pt, Rect } from "@pli.dev/pdf";
+import { textSegments, wrapRanges, type Annotation, type FreeTextAnnot, type LineAnnot, type PageEdit, type Pt, type Rect } from "@pli.dev/pdf";
+import { decoration } from "./richEdit";
 import { HANDLES, canResize, handlePoint, rectFromPoints, selectionBox, vertices, type Handle } from "./annotGeometry";
-import { cssFont, dashArray, endShapes, measurer, noteIconShape, wrapText, fitFontSize, LINE_HEIGHT, TEXT_PAD } from "./annotSvg";
+import { cssFont, dashArray, endShapes, measurer, noteIconShape, fitFontSize, LINE_HEIGHT, TEXT_PAD } from "./annotSvg";
 import { smoothPathData, squigglyPathData } from "./annotGeometry";
 import { stampFontSize, stampText } from "./stamps";
 import { scaleStrokes } from "./signatures";
@@ -30,6 +31,8 @@ export interface ShapeProps {
   showLinks?: boolean;
   /** A shape that is being drawn or placed (lighter, no hit area). */
   ghost?: boolean;
+  /** A still copy (a thumbnail): without the marks the editor finds annotations by. */
+  still?: boolean;
   onNote?: (id: string) => void;
 }
 
@@ -59,11 +62,21 @@ function FreeText({ annot, stacks, hideText }: { annot: FreeTextAnnot; stacks: F
   const { rect, style } = annot;
   const stack = stacks(style.family);
   const size = style.size;
-  const font = cssFont(stack, size, style.bold, style.italic);
-  const lines = useMemo(() => wrapText(annot.text, Math.max(1, rect.w - 2 * TEXT_PAD), measurer(font, size)), [annot.text, rect.w, font, size]);
+  const segments = textSegments(annot.text, style, annot.spans);
+  const lines = useMemo(() => {
+    const cut = textSegments(annot.text, style, annot.spans);
+    /** A part of the string, measured stretch by stretch: bold letters are wider than regular ones. */
+    const width = (start: number, end: number) =>
+      cut.reduce((sum, s) => {
+        const from = Math.max(start, s.start);
+        const to = Math.min(end, s.end);
+        return to > from ? sum + measurer(cssFont(stack, size, s.bold, s.italic), size)(annot.text.slice(from, to)) : sum;
+      }, 0);
+    return wrapRanges(annot.text, width, Math.max(1, rect.w - 2 * TEXT_PAD));
+  }, [annot.text, annot.spans, style, rect.w, stack, size]);
   const align = style.align ?? "left";
   const x = align === "left" ? rect.x + TEXT_PAD : align === "center" ? rect.x + rect.w / 2 : rect.x + rect.w - TEXT_PAD;
-  const clip = `pli-clip-${safeId(annot.id)}`;
+  const clip = `pli-clip-${safeId(annot.id)}-${safeId(useId())}`;
   return (
     <g>
       {annot.fill && <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} fill={annot.fill} />}
@@ -73,15 +86,18 @@ function FreeText({ annot, stacks, hideText }: { annot: FreeTextAnnot; stacks: F
           <clipPath id={clip}>
             <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} />
           </clipPath>
-          <text
-            clipPath={`url(#${clip})`}
-            fill={style.color}
-            textAnchor={align === "left" ? "start" : align === "center" ? "middle" : "end"}
-            style={{ fontFamily: stack, fontSize: size, fontWeight: style.bold ? 700 : 400, fontStyle: style.italic ? "italic" : "normal", whiteSpace: "pre" }}
-          >
+          <text clipPath={`url(#${clip})`} fill={style.color} textAnchor={align === "left" ? "start" : align === "center" ? "middle" : "end"} style={{ fontFamily: stack, fontSize: size, fontWeight: style.bold ? 700 : 400, fontStyle: style.italic ? "italic" : "normal", whiteSpace: "pre" }}>
             {lines.map((line, i) => (
               <tspan key={i} x={x} y={rect.y + TEXT_PAD + size + i * size * LINE_HEIGHT}>
-                {line === "" ? "​" : line}
+                {line.end <= line.start
+                  ? "\u200b"
+                  : segments
+                      .filter((s) => s.end > line.start && s.start < line.end)
+                      .map((s) => (
+                        <tspan key={s.start} fontWeight={s.bold ? 700 : 400} fontStyle={s.italic ? "italic" : "normal"} textDecoration={decoration(s)}>
+                          {annot.text.slice(Math.max(s.start, line.start), Math.min(s.end, line.end))}
+                        </tspan>
+                      ))}
               </tspan>
             ))}
           </text>
@@ -142,7 +158,7 @@ function Note({ annot }: { annot: Extract<Annotation, { type: "note" }> }) {
 }
 
 function Redact({ annot }: { annot: Extract<Annotation, { type: "redact" }> }) {
-  const id = `pli-hatch-${safeId(annot.id)}`;
+  const id = `pli-hatch-${safeId(annot.id)}-${safeId(useId())}`;
   return (
     <g>
       <pattern id={id} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -229,15 +245,17 @@ function Body({ annot, stacks, hideText, showLinks }: ShapeProps) {
 
 /** One annotation. Memoised: it redraws only when the annotation itself (or what it is drawn with) changes. */
 export const AnnotShape = memo(function AnnotShape(props: ShapeProps) {
-  const { annot, ghost, onNote } = props;
+  const { annot, ghost, still, onNote } = props;
   if (annot.hidden) return null;
   const opacity = annot.opacity !== undefined && annot.opacity < 1 ? annot.opacity : undefined;
   return (
     <g
-      className="pli-pdf-annot"
-      data-annot={annot.id}
-      data-type={annot.type}
-      data-locked={annot.locked ? "" : undefined}
+      className={still ? "pli-pdf-thumb-annot" : "pli-pdf-annot"}
+      data-annot={still ? undefined : annot.id}
+      data-thumb-annot={still ? annot.id : undefined}
+      data-type={still ? undefined : annot.type}
+      data-thumb-type={still ? annot.type : undefined}
+      data-locked={annot.locked && !still ? "" : undefined}
       opacity={ghost ? (opacity ?? 1) * 0.6 : opacity}
       data-pointer={annot.type === "note" && onNote ? "" : undefined}
       onPointerDown={annot.type === "note" && onNote ? (e) => (e.stopPropagation(), onNote(annot.id)) : undefined}
@@ -390,6 +408,51 @@ function useController(controller: AnnotController): number {
   return useSyncExternalStore(controller.subscribe, controller.getVersion, controller.getVersion);
 }
 
+/**
+ * Redactions that were applied: until the file is saved the text under them is still in its picture of the page, so the box
+ * the save will leave is drawn over it.
+ */
+export function AppliedRedactions({ edits }: { edits: readonly PageEdit[] | undefined }): ReactNode {
+  const list = (edits ?? []).filter((e): e is Extract<PageEdit, { type: "redact" }> => e.type === "redact");
+  if (list.length === 0) return null;
+  return (
+    <g className="pli-pdf-applied-redactions">
+      {list.map((e) => {
+        const fill = e.fill ?? "#000000";
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(fill.slice(i, i + 2), 16) / 255);
+        const ink = 0.3 * r! + 0.59 * g! + 0.11 * b! > 0.5 ? "#000000" : "#ffffff";
+        return e.rects.map((rect, i) => (
+          <g key={`${e.id}:${i}`} data-applied={e.id}>
+            <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} fill={fill} />
+            {e.overlay && (
+              <text x={rect.x + rect.w / 2} y={rect.y + rect.h / 2 + Math.min(rect.h * 0.7, 14) * 0.35} textAnchor="middle" fill={ink} style={{ fontFamily: "Helvetica, Arial, sans-serif", fontSize: Math.min(rect.h * 0.7, 14) }}>
+                {e.overlay}
+              </text>
+            )}
+          </g>
+        ));
+      })}
+    </g>
+  );
+}
+
+/** The annotations of a page as a still picture, for its thumbnail: no selection, drafts or other people's pointers. */
+export function ThumbAnnots({ ctx, controller }: { ctx: PageContext; controller: AnnotController }): ReactNode {
+  const { page } = ctx;
+  const stacks = useStacks(controller.options.fonts, textFamilies(page.annots));
+  return (
+    <>
+      <AppliedRedactions edits={page.edits} />
+      {page.annots.map((a) => (a.type === "highlight" ? null : <AnnotShape key={a.id} annot={a} stacks={stacks} still />))}
+    </>
+  );
+}
+
+/** The highlights of a thumbnail, in the layer that multiplies with the page. */
+export function ThumbHighlights({ ctx }: { ctx: PageContext }): ReactNode {
+  return ctx.page.annots.map((a) => (a.type === "highlight" ? <AnnotShape key={a.id} annot={a} stacks={(f) => f} still /> : null));
+}
+
 /** The annotations of a page, with the selection, the drafts being drawn and other people's selections. */
 export function AnnotationLayer({ ctx, controller }: { ctx: PageContext; controller: AnnotController }): ReactNode {
   useSessionRevision(controller.session);
@@ -408,6 +471,7 @@ export function AnnotationLayer({ ctx, controller }: { ctx: PageContext; control
   const dragging = controller.preview.size > 0;
   return (
     <g className="pli-pdf-annots" data-page={page.id} data-dragging={dragging ? "" : undefined}>
+      <AppliedRedactions edits={page.edits} />
       {drawn.map((a) => (
         <AnnotShape key={a.id} annot={shown(a)} stacks={stacks} hideText={a.id === editingId} showLinks={controller.showLinks || controller.toolId === "link" || selected.has(a.id)} onNote={onNote} />
       ))}

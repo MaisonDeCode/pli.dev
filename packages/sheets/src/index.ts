@@ -53,7 +53,7 @@ export { parseTsv, rangeToHtml, rangeToTsv } from "./clipboard";
 export { activeCell, addRange, advance, caret, expandToMerges, leaveMerge, inSelection, selectionRanges, jump, moveSelection, isSingleCell, selectAll, selectionBounds, spansColumns, spansRows, step, wholeColumns, wholeRows, type Direction, type GridSelection } from "./grid";
 export { functionCatalog, functionInfo, type FunctionCategory, type FunctionInfo, type FunctionParam } from "./catalog";
 export { acceptSuggestion, assistFormula, currentParam, syntaxParts, type FormulaAssist, type Suggestion } from "./assist";
-export { cellChoices, checkboxValues, choicesIn, isTicked, joinChoices, optionOf, MULTI_SEPARATOR } from "./control";
+export { cellChoices, checkboxValues, choicesIn, filterChoices, isTicked, joinChoices, optionOf, typedFragment, MULTI_SEPARATOR } from "./control";
 export { CHART_COLORS, CHART_TYPES, defaultView3d, DEFAULT_CHART_HEIGHT, DEFAULT_CHART_WIDTH, MAX_CHART_SIZE, MIN_CHART_SIZE, chartRef, chartRefText, type ChartData, type ChartRef, type ChartSeriesData, CHARTEX_TYPES, STOCK_SERIES, isChartex, isCombined, seriesKind, stockKind, type ChartTrendData } from "./chart";
 export { axisDefaults, isValueAxis, labelPositionsFor, xIsValueAxis, ERROR_BAR_KINDS, type AxisKey } from "./chart-extras";
 export { errorBarAmounts, populationSd, standardError, type ErrorBarData } from "./errorbars";

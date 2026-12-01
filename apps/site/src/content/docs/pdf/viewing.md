@@ -141,7 +141,8 @@ import { PliPdf } from "@pli.dev/pdf-react";
 | `user`, `users`, `comments`, `room`, `sync`, `storage`, `fonts`, `sourceRetryMs` | People, comments, live editing, your file storage and fonts: see [The PDF editor](/pdf/ready-made-ui/#props) |
 | `tools`, `toolbar`, `sidebar`, `rightPanel`, `ribbon`, `formatBar`, `banner`, `pageOverlay` | Places to add your own tools and panels; `AnnotatedPdf` fills them with the annotation tools |
 | `menu`, `menus`, `menusChanged`, `startActions`, `actions`, `endActions`, `onShare`, `replace`, `onThemeChange` | The title row, the menu bar (File, Edit, View, Insert, Format, Tools, Help), the Share button and find and replace: see [Toolbar and menus](/pdf/toolbar/) |
-| `rightPanelKey` | What `rightPanel` would show now, as a string, or `null` for nothing: the panel opens when it appears. Leave it out for a panel that is always open. See [Layout and panels](/pdf/ready-made-ui/#layout-and-panels) |
+| `rightPanelKey` | What `rightPanel` would show now, as a string, or `null` for nothing: while it is not `null` and the panel is closed, the Properties button shows a dot. Leave it out for a panel that starts open. See [Layout and panels](/pdf/ready-made-ui/#layout-and-panels) |
+| `thumbnailOverlay`, `thumbnailOverlayBlend` | SVG drawn over each thumbnail in page space, for what your `pageOverlay` shows. See [Thumbnails](#thumbnails) |
 | `hostWidth` | The width to lay out for where the browser reports none (tests). Default 1280 |
 
 A `ref` gives a `PliPdfHandle` for hosts that drive the view: `goToPage(page, y?)`, `setZoom(zoom)`, `setViewMode(mode)`, `rotateView(degrees)`, `find(query?)`, `scroller()`, `toggleProperties(open?)` and `toggleSidebar(open?)`.
@@ -156,6 +157,11 @@ The page shown is `session.selection.page`. Change it and the view scrolls there
 
 **Outline and thumbnails.** The sidebar shows the document's bookmarks and a small picture of every page. The engine reads the bookmarks, so one you add or edit appears at once.
 
+<a id="thumbnails"></a>
+**What a thumbnail shows.** The picture under a thumbnail is the page as the file has it. What has been done to the page since is drawn over it: annotations and highlights, retyped text and swapped pictures, applied redactions and the values of form fields, in the sidebar and in the Organise pages view. It follows undo, redo, a turned page and changes from other people. A change draws only the layers of the page it touched, and the picture is not rendered again. While changes keep coming, such as typing in a form field, a thumbnail is brought up to date about four times a second. Text that is still being typed in the Edit tool, or in a new text box, shows once you keep it.
+
+The editing kits do this for their own layers. If you draw something of your own with `pageOverlay`, give `thumbnailOverlay` too. Its function gets the same `PageContext`; draw from `ctx.page`, and draw nothing that can be clicked or focused.
+
 **Keyboard.** Ctrl or Cmd with F finds, plus and minus zoom, Page Down and Page Up change page, and S saves. The annotation tools have their own keys. The whole list is on [Keyboard shortcuts](/pdf/shortcuts/).
 
 ### Speed and memory
@@ -165,6 +171,6 @@ The page shown is `session.selection.page`. Change it and the view scrolls there
 - A canvas never has more than 16 million pixels. At a high zoom on a large page the picture is drawn at a lower resolution than the screen's, rather than running out of memory.
 - The device's pixel ratio is respected, so text is sharp on high density screens.
 - Pages nobody is looking at are freed. The viewer keeps up to 24 pages that are out of view and tells the renderer to release the rest. A source file that leaves the document (after you delete its last page) is closed.
-- Thumbnails are drawn small and kept, and they queue after the pages in view.
+- Thumbnail pictures are drawn small and kept, and they queue after the pages in view. [What was done to a page](#thumbnails) is drawn over its picture, not into it.
 
 These numbers are the viewer's defaults. The code is `layout.ts`, `renderQueue.ts` and `engine.ts` in `packages/pdf-react/src`.

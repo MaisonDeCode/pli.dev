@@ -1,5 +1,7 @@
 import type { AnnotController, ToolId } from "./annotController";
 import { TOOL_INFO, TOOL_KEYS } from "./annotTools";
+import { isEditable } from "./editable";
+import { formatKey } from "./richEdit";
 
 import { MOD, claimKey, registerShortcuts, type Shortcut } from "./shortcuts";
 
@@ -25,11 +27,12 @@ export function shortcutTable(): Shortcut[] {
     { keys: `${MOD}Z, ${MOD}Shift+Z`, action: "Undo, redo" },
     { keys: `${MOD}Enter`, action: "Send a comment" },
     { keys: `${MOD}${ALT}M`, action: "Comment on the selected text (with no text selected: the Note tool)" },
-    { keys: `${MOD}B, ${MOD}I`, action: "Bold, italic for the selected text boxes (also while typing in one)" },
+    { keys: `${MOD}B, ${MOD}I, ${MOD}U, ${MOD}Shift+X`, action: "Bold, italic, underline, strikethrough for the selected text boxes (see Text formatting for the keys while typing)" },
+    { keys: `${MOD}\\, ${MOD}Shift+. and ${MOD}Shift+,`, action: "Clear those formats; larger and smaller text, for the selected text boxes" },
   ];
 }
 
-export const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable);
+export const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && (/^(input|textarea|select)$/i.test(t.tagName) || isEditable(t));
 export const inPanel = (t: EventTarget | null): boolean => t instanceof HTMLElement && !!t.closest("dialog, [role=dialog], [role=menu], [role=listbox], [role=tree], .pli-panel, .pli-popover");
 /** Keys of the sidebar (thumbnails, outline), the organise view and the find bar are theirs: a letter there is not a tool. */
 export const inOwnArea = (t: EventTarget | null): boolean => {
@@ -70,7 +73,8 @@ const hasTextSelection = (): boolean => {
 export function handleAnnotKey(c: AnnotController, e: KeyLike): boolean {
   const key = e.key;
   if (key === "Escape") {
-    if (c.editing) return (c.finishEdit(), true);
+    // In the text box itself the field finishes the typing, so that it can also say where the focus goes after.
+    if (c.editing) return e.target instanceof HTMLElement && e.target.classList.contains("pli-pdf-text-editor") ? false : (c.finishEdit(), true);
     if (c.dialog) return false;
     if (isField(e.target) && !c.popover) return false;
     if (c.placing) {
@@ -100,7 +104,11 @@ export function handleAnnotKey(c: AnnotController, e: KeyLike): boolean {
   // Ctrl+Alt+M: comment on the selected text (or put the Note tool down), as in Docs.
   if (mod && e.altKey && !e.shiftKey && (e.code === "KeyM" || k === "m")) return (c.commentOnSelection(), true);
   if (mod && !e.altKey) {
-    if ((k === "b" || k === "i") && !e.shiftKey && c.toggleTextStyle(k === "b" ? "bold" : "italic")) return true;
+    // The text formats, on the selected text boxes. Alignment keys are not taken here: with no text being typed they turn pages.
+    const format = formatKey(e);
+    if (format?.type === "mark" && c.toggleTextStyle(format.mark)) return true;
+    if (format?.type === "clear" && c.clearTextFormatting()) return true;
+    if (format?.type === "size" && c.stepTextSize(format.dir)) return true;
     if (k === "z" || k === "y") {
       if (e.event && !claimKey(e.event)) return false;
       return (k === "y" || e.shiftKey ? c.redo() : c.undo(), true);

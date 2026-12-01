@@ -33,6 +33,7 @@ import { Interpreter, containsRect, mul, overlaps, serializeOps, type ImageActio
 import { pageOps, sourceOf, type PageGeom } from "./page";
 import { analyzePage, type PageAnalysis, type RawRun } from "./text";
 import { parseHexColor } from "../cos/content";
+import { textSegments, type TextSegment, type TextSpan } from "../rich";
 
 export interface RedactSpec {
   rects: Rect[];
@@ -47,6 +48,9 @@ export interface TextSpec {
   color?: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  spans?: TextSpan[];
   fit?: "none" | "shrink";
 }
 export interface ImageSpec {
@@ -148,6 +152,59 @@ export function planFont(op: ShowOp, spec: { text: string; family?: string; bold
   const missing = [...new Set([...text].filter((c) => c !== " " && winAnsiCode(c) === 63 && c !== "?"))];
   notes.push(`${std} is used instead${missing.length ? `, and ${describe(missing)} cannot be written in it` : ""}.`);
   return { kind: "standard", family: std, bold, italic, missing, widthEm: measure(text, std, 1, { bold, italic }), notes };
+}
+
+/** One stretch of new text: how it looks, and which font writes it. */
+export interface PlannedSegment extends TextSegment {
+  plan: FontPlan;
+  widthEm: number;
+}
+
+export interface SegmentPlan {
+  /** In reading order. Empty for an empty text. */
+  segments: PlannedSegment[];
+  /** The font that stands for the whole edit: a substitute, if any stretch needs one. */
+  font: FontPlan;
+  widthEm: number;
+  notes: string[];
+}
+
+/**
+ * Decides the fonts of new text whose parts differ in weight or slant. All the stretches with one weight and slant are
+ * planned together, so they are written in one font (a letter that font cannot write moves them all to a substitute).
+ */
+export function planSegments(
+  op: ShowOp,
+  spec: { text: string; family?: string; bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; spans?: TextSpan[] },
+  fonts: Record<string, Uint8Array> | undefined,
+  used?: ReadonlySet<number>,
+): SegmentPlan {
+  // One character for one character, so that the offsets of the spans still mean the same.
+  const text = spec.text.replace(/[\r\n\t]/g, " ");
+  const orig = op.font;
+  const base = { bold: spec.bold ?? orig.name.bold, italic: spec.italic ?? orig.name.italic, underline: !!spec.underline, strike: !!spec.strike };
+  const cut = textSegments(text, base, spec.spans);
+  const together = (bold: boolean, italic: boolean) => cut.filter((s) => s.bold === bold && s.italic === italic).map((s) => s.text).join("");
+  const plans = new Map<string, FontPlan>();
+  const planFor = (bold: boolean, italic: boolean): FontPlan => {
+    const key = `${bold}|${italic}`;
+    let plan = plans.get(key);
+    if (!plan) plans.set(key, (plan = planFont(op, { text: together(bold, italic), family: spec.family, bold, italic }, fonts, used)));
+    return plan;
+  };
+  const widthOf = (plan: FontPlan, part: string): number => {
+    if (plan.kind === "same") return orig.encode(part, used).width;
+    const embedded = plan.kind === "embedded" ? scratchFont(fonts![plan.key!]!, plan.family, plan.bold, plan.italic) : null;
+    return embedded ? embedded.width(part, 1) : measure(part, standardFamilyFor(plan.family), 1, { bold: plan.bold, italic: plan.italic });
+  };
+  const segments = cut.map((seg): PlannedSegment => {
+    const plan = planFor(seg.bold, seg.italic);
+    return { ...seg, plan, widthEm: cut.length === 1 ? plan.widthEm : widthOf(plan, seg.text) };
+  });
+  if (plans.size === 0) planFor(base.bold, base.italic);
+  const all = [...plans.values()];
+  const font = all.find((p) => p.kind !== "same") ?? all[0]!;
+  return { segments, font, widthEm: segments.reduce((sum, s) => sum + s.widthEm, 0), notes: [...new Set(all.flatMap((p) => p.notes))] };
 }
 
 const describe = (chars: string[]): string => `character${chars.length > 1 ? "s" : ""} ${chars.slice(0, 5).map((c) => `"${c}"`).join(" ")}`;
@@ -313,35 +370,31 @@ export function rewritePage(ctx: WriteContext, pageRef: PdfRef, geom: PageGeom, 
   const emitText = (plan: TextPlan, scope: Scope): ContentOp[] => {
     const { spec, first } = plan;
     const g = first.glyphs[plan.fromGlyph]!;
-    const text = spec.text.replace(/[\r\n\t]+/g, " ");
-    if (!text) return [];
+    if (!spec.text) return [];
     const tmGlyph: Matrix = mul([1, 0, 0, 1, g.at[0], g.at[1]], first.tm);
-    const fplan = planFont(first, spec, ctx.options.fonts, usedCodes(first.font));
-    for (const n of fplan.notes) warn(n);
-    let resName: string;
-    let bytes: Uint8Array;
-    let hex = false;
-    if (fplan.kind === "same") {
-      resName = first.fontName;
-      bytes = first.font.encode(text, usedCodes(first.font)).bytes;
-      hex = first.font.composite;
-    } else if (fplan.kind === "embedded") {
-      let map = embeddedFonts.get(overlay);
-      if (!map) embeddedFonts.set(overlay, (map = new Map()));
-      const mk = `${fplan.key}`;
-      let f = map.get(mk);
-      if (!f) map.set(mk, (f = embedTrueType(overlay, ctx.options.fonts![fplan.key!]!, { family: fplan.family, bold: fplan.bold, italic: fplan.italic })));
-      resName = scope.addFont(f.ref);
-      bytes = f.encode(text);
-      hex = true;
-    } else {
-      resName = scope.addFont(addStandardFont(overlay, fplan.family, { bold: fplan.bold, italic: fplan.italic }));
-      bytes = encodeWinAnsi(text);
-    }
+    const written = planSegments(first, spec, ctx.options.fonts, usedCodes(first.font));
+    for (const n of written.notes) warn(n);
+    const names = new Map<FontPlan, string>();
+    /** The page's name for the font that writes a stretch, and the bytes of that stretch in it. */
+    const encode = (fplan: FontPlan, text: string): { name: string; bytes: Uint8Array; hex: boolean } => {
+      if (fplan.kind === "same") return { name: first.fontName, bytes: first.font.encode(text, usedCodes(first.font)).bytes, hex: first.font.composite };
+      let name = names.get(fplan);
+      if (fplan.kind === "embedded") {
+        let map = embeddedFonts.get(overlay);
+        if (!map) embeddedFonts.set(overlay, (map = new Map()));
+        const mk = `${fplan.key}`;
+        let f = map.get(mk);
+        if (!f) map.set(mk, (f = embedTrueType(overlay, ctx.options.fonts![fplan.key!]!, { family: fplan.family, bold: fplan.bold, italic: fplan.italic })));
+        if (!name) names.set(fplan, (name = scope.addFont(f.ref)));
+        return { name, bytes: f.encode(text), hex: true };
+      }
+      if (!name) names.set(fplan, (name = scope.addFont(addStandardFont(overlay, fplan.family, { bold: fplan.bold, italic: fplan.italic }))));
+      return { name, bytes: encodeWinAnsi(text), hex: false };
+    };
     const scale = first.em / (Math.abs(first.size) || 1);
     const textSize = spec.size ? spec.size / scale : first.size;
     let th = first.th;
-    const newLength = fplan.widthEm * Math.abs(textSize) * th * scale;
+    const newLength = written.widthEm * Math.abs(textSize) * th * scale;
     if (newLength > plan.oldLength * 1.01 + 0.5) {
       if (spec.fit === "shrink" && newLength > 0) {
         const factor = Math.max(0.7, plan.oldLength / newLength);
@@ -352,20 +405,41 @@ export function rewritePage(ctx: WriteContext, pageRef: PdfRef, geom: PageGeom, 
     const out: ContentOp[] = [{ op: "q", args: [] }];
     if (spec.color) out.push({ op: "rg", args: [...parseHexColor(spec.color).map(num)] });
     else out.push(...first.fill.ops);
-    out.push(
-      { op: "cm", args: tmGlyph.map(num) },
-      { op: "BT", args: [] },
-      { op: "Tf", args: [PdfName.of(resName), num(textSize)] },
-      { op: "Tc", args: [0] },
-      { op: "Tw", args: [0] },
-      { op: "Tz", args: [num(th * 100)] },
-      { op: "Ts", args: [num(first.rise)] },
-      { op: "Tr", args: [0] },
-      { op: "Td", args: [0, 0] },
-      { op: "Tj", args: [new PdfString(bytes, hex)] },
-      { op: "ET", args: [] },
-      { op: "Q", args: [] },
-    );
+    out.push({ op: "cm", args: tmGlyph.map(num) }, { op: "BT", args: [] });
+    written.segments.forEach((segment, i) => {
+      const part = encode(segment.plan, segment.text);
+      out.push({ op: "Tf", args: [PdfName.of(part.name), num(textSize)] });
+      if (i === 0) {
+        out.push(
+          { op: "Tc", args: [0] },
+          { op: "Tw", args: [0] },
+          { op: "Tz", args: [num(th * 100)] },
+          { op: "Ts", args: [num(first.rise)] },
+          { op: "Tr", args: [0] },
+          { op: "Td", args: [0, 0] },
+        );
+      }
+      // Each string starts where the one before it ended.
+      out.push({ op: "Tj", args: [new PdfString(part.bytes, part.hex)] });
+    });
+    out.push({ op: "ET", args: [] });
+    // A PDF has no underlined text: the lines are thin boxes in the colour of the text.
+    for (const mark of ["underline", "strike"] as const) {
+      let x = 0;
+      let from: number | null = null;
+      written.segments.forEach((segment, i) => {
+        const width = segment.widthEm * textSize * th;
+        if (segment[mark] && from === null) from = x;
+        x += width;
+        if (from !== null && !written.segments[i + 1]?.[mark]) {
+          const em = Math.abs(textSize);
+          const y = first.rise + (mark === "underline" ? -0.14 : 0.25) * em;
+          out.push({ op: "re", args: [num(from), num(y), num(x - from), num(0.06 * em)] }, { op: "f", args: [] });
+          from = null;
+        }
+      });
+    }
+    out.push({ op: "Q", args: [] });
     return out;
   };
 

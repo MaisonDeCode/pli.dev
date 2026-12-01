@@ -138,8 +138,7 @@ describe("the status bar", () => {
     const session = testSession({ pages: 1 });
     const view = (k: string | null) => <PliPdf session={session} renderer={fakeRenderer({ pages: 1 })} viewport={viewport} rightPanel={<p>mine</p>} rightPanelKey={k} />;
     await render(view("a"));
-    await click(q(".pli-pdf-right-close"));
-    await render(view("a"));
+    expect(q(".pli-pdf-right")).toBeNull();
     expect(q(".pli-pdf-statusbar .pli-pdf-props-toggle").hasAttribute("data-hint")).toBe(true);
     await click(q(".pli-pdf-statusbar .pli-pdf-props-toggle"));
     expect(q(".pli-pdf-right")).not.toBeNull();

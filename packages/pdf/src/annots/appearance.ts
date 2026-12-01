@@ -11,6 +11,7 @@ import { embedTrueType, type EmbeddedFont } from "../fonts/embed";
 import { addStandardFont, encodeWinAnsi, measure, standardFamilyFor, winAnsiCode } from "../fonts/standard";
 import { makeImageXObject, type ImageXObject } from "../image";
 import type { Annotation, LineEnd, PdfPicture, Pt, Rect, StrokeStyle } from "../model";
+import { textSegments } from "../rich";
 import { NOTE_SIZE, bounds, endSize, rectToPdf, unionRects, type Box } from "./geometry";
 import { parseDataUri } from "./util";
 
@@ -111,50 +112,62 @@ export function textFont(st: DrawState, res: ResourceNames, family: string, bold
   };
 }
 
-/** Lines of text broken at `maxWidth`: at line breaks, then at spaces, then (for a word too long for a line) anywhere. */
-export function wrapText(text: string, width: (t: string) => number, maxWidth: number): string[] {
-  const lines: string[] = [];
+/**
+ * Where text breaks into lines no wider than `maxWidth`: at line breaks, then at spaces, then (for a word too long for a
+ * line) anywhere. Each line is the part of the string from `start` to `end`; `width` measures such a part.
+ */
+export function wrapRanges(text: string, width: (start: number, end: number) => number, maxWidth: number): { start: number; end: number }[] {
+  const lines: { start: number; end: number }[] = [];
+  const trimmed = (start: number, end: number): number => {
+    while (end > start && text[end - 1] === " ") end--;
+    return end;
+  };
+  const wide = (start: number, end: number): boolean => width(start, trimmed(start, end)) > maxWidth;
+  /** A single word wider than the line is cut between characters; returns where what is left of it starts. */
+  const cut = (start: number, end: number): number => {
+    let from = start;
+    let at = start;
+    for (const ch of text.slice(start, end)) {
+      if (at > from && width(from, at + ch.length) > maxWidth) {
+        lines.push({ start: from, end: at });
+        from = at;
+      }
+      at += ch.length;
+    }
+    return from;
+  };
+  let offset = 0;
   for (const para of text.split("\n")) {
+    const first = offset;
+    offset += para.length + 1;
     if (para === "") {
-      lines.push("");
+      lines.push({ start: first, end: first });
       continue;
     }
-    let line = "";
+    let start = first;
+    let end = first;
+    let at = first;
     for (const word of para.match(/\S+\s*|\s+/g) ?? []) {
-      const trial = line + word;
-      if (line === "" || width(trial.replace(/ +$/, "")) <= maxWidth) {
-        line = trial;
-        if (width(line.replace(/ +$/, "")) > maxWidth) {
-          // Break a single long word by characters.
-          let piece = "";
-          for (const ch of line) {
-            if (piece !== "" && width(piece + ch) > maxWidth) {
-              lines.push(piece);
-              piece = "";
-            }
-            piece += ch;
-          }
-          line = piece;
-        }
+      const next = at + word.length;
+      if (end === start || !wide(start, next)) {
+        if (end === start) start = at;
+        end = next;
       } else {
-        lines.push(line.replace(/ +$/, ""));
-        line = word;
-        if (width(line.replace(/ +$/, "")) > maxWidth) {
-          let piece = "";
-          for (const ch of line) {
-            if (piece !== "" && width(piece + ch) > maxWidth) {
-              lines.push(piece);
-              piece = "";
-            }
-            piece += ch;
-          }
-          line = piece;
-        }
+        lines.push({ start, end: trimmed(start, end) });
+        start = at;
+        end = next;
       }
+      if (wide(start, end)) start = cut(start, end);
+      at = next;
     }
-    lines.push(line.replace(/ +$/, ""));
+    lines.push({ start, end: trimmed(start, end) });
   }
   return lines;
+}
+
+/** Lines of text broken at `maxWidth`: at line breaks, then at spaces, then (for a word too long for a line) anywhere. */
+export function wrapText(text: string, width: (t: string) => number, maxWidth: number): string[] {
+  return wrapRanges(text, (start, end) => width(text.slice(start, end)), maxWidth).map((l) => text.slice(l.start, l.end));
 }
 
 // ---- Pictures ---------------------------------------------------------------------------------------------------
@@ -404,21 +417,57 @@ function drawFreeText(st: DrawState, pen: Pen, res: ResourceNames, a: Extract<An
   }
   const pad = 2 + bw;
   const inner: Rect = { x: rect.x + pad, y: rect.y + pad, w: Math.max(1, rect.w - 2 * pad), h: Math.max(1, rect.h - 2 * pad) };
-  const font = textFont(st, res, style.family, style.bold, style.italic);
   const size = Math.max(1, style.size);
-  const lines = wrapText(a.text, (t) => font.width(t, size), inner.w);
-  const pitch = Math.max(size * 1.2, (font.ascent - font.descent) * size);
+  // One font for each weight and slant the box uses.
+  const fonts = new Map<string, TextFont>();
+  const fontFor = (bold: boolean, italic: boolean): TextFont => {
+    const key = `${bold}|${italic}`;
+    let font = fonts.get(key);
+    if (!font) fonts.set(key, (font = textFont(st, res, style.family, bold, italic)));
+    return font;
+  };
+  const segments = textSegments(a.text, style, a.spans).map((seg) => ({ ...seg, font: fontFor(seg.bold, seg.italic) }));
+  if (segments.length === 0) return;
+  /** The pieces of a part of the string that each look the same. */
+  const pieces = (start: number, end: number) =>
+    segments.flatMap((seg) => {
+      const from = Math.max(start, seg.start);
+      const to = Math.min(end, seg.end);
+      return to > from ? [{ seg, text: a.text.slice(from, to) }] : [];
+    });
+  const widthOf = (start: number, end: number): number => pieces(start, end).reduce((sum, p) => sum + p.seg.font.width(p.text, size), 0);
+  const lines = wrapRanges(a.text, widthOf, inner.w);
+  const used = [...fonts.values()];
+  const ascent = Math.max(...used.map((f) => f.ascent));
+  const pitch = Math.max(size * 1.2, ...used.map((f) => (f.ascent - f.descent) * size));
   c.save();
   pen.rect(rect).c.clip();
   c.fillColor(style.color);
   lines.forEach((line, i) => {
-    if (line === "") return;
-    const w = font.width(line, size);
-    const x = style.align === "center" ? inner.x + (inner.w - w) / 2 : style.align === "right" ? inner.x + inner.w - w : inner.x;
-    const baseline = inner.y + font.ascent * size + i * pitch;
-    c.beginText().font(font.name, size).textMove(pen.x(x), pen.y(baseline));
-    font.show(c, line);
-    c.endText();
+    if (line.end <= line.start) return;
+    const w = widthOf(line.start, line.end);
+    let x = style.align === "center" ? inner.x + (inner.w - w) / 2 : style.align === "right" ? inner.x + inner.w - w : inner.x;
+    const baseline = inner.y + ascent * size + i * pitch;
+    const placed = pieces(line.start, line.end).map((p) => {
+      const at = { ...p, x, w: p.seg.font.width(p.text, size) };
+      x += at.w;
+      return at;
+    });
+    for (const p of placed) {
+      c.beginText().font(p.seg.font.name, size).textMove(pen.x(p.x), pen.y(baseline));
+      p.seg.font.show(c, p.text);
+      c.endText();
+    }
+    // A PDF has no underlined text: the lines are thin boxes in the colour of the text.
+    for (const mark of ["underline", "strike"] as const) {
+      let from: number | null = null;
+      placed.forEach((p, n) => {
+        if (p.seg[mark] && from === null) from = p.x;
+        if (from === null || placed[n + 1]?.seg[mark]) return;
+        pen.rect({ x: from, y: baseline + (mark === "underline" ? 0.08 : -0.31) * size, w: p.x + p.w - from, h: 0.06 * size }).c.fill();
+        from = null;
+      });
+    }
   });
   c.restore();
 }

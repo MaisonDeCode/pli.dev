@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: "Every key of the Pli.PDF editor: the viewer, the page tools and file commands, the annotation tools, form filling and Prepare form, with how to list them in your own help screen."
+description: "Every key of the Pli.PDF editor: the viewer, the page tools and file commands, text formatting, the annotation tools, form filling and Prepare form, with how to list them in your own help screen."
 ---
 
 Everything the editor does can be done from the keyboard. Ctrl on Windows and Linux is ⌘ on a Mac, and the tables write it as Ctrl. A key typed into a text box, a drop-down, a dialog or a menu belongs to that control, so shortcuts that would clash with typing do not run there (Escape and the undo keys are the exceptions where noted).
@@ -70,6 +70,33 @@ In the outline (the bookmarks), the arrow keys walk the tree (Right opens a fold
 | Alt with Up or Down | Move the bookmark up or down among its neighbours |
 | Alt with Shift with Right or Left | Indent the bookmark under the one above, or take it out |
 
+## Formatting text
+
+These work while you type in a text box, and while you retype a line of the page with the Edit tool. Bold, italic, underline and strikethrough apply to the selected text. With only a caret, they apply to what you type next. The text bar and the Format menu do the same.
+
+| Keys | What they do |
+|---|---|
+| Ctrl with B | Bold |
+| Ctrl with I | Italic |
+| Ctrl with U | Underline |
+| Ctrl with Shift with X | Strikethrough |
+| Ctrl with \\ | Clear those four. Page text goes back to the weight and slant the line had |
+| Ctrl with Shift with . , Ctrl with Shift with , | Larger, smaller text. This changes the whole box or line, which has one size |
+| Ctrl with Shift with L, E, R | Align a text box left, centre, right (while typing in it) |
+| Ctrl with Z, Ctrl with Shift with Z, Ctrl with Y | Undo and redo what you typed or formatted in the field |
+| Ctrl with S, Ctrl with Shift with S, Ctrl with P | Keep what is typed, then save, save a copy or print |
+
+With a text box selected, or a line of page text selected with the Edit tool, and nothing being typed, the bold, italic, underline, strikethrough, clear and size keys apply to all of it. The alignment keys do not: there, Ctrl with Shift with R and L turn pages. None of these keys do anything to the document while the focus is in a form field, a panel, the sidebar, the find bar or the page box.
+
+What is not offered, and why:
+
+- **Superscript and subscript.** A text box and a rewritten line have one size and one baseline.
+- **Alignment of page text.** The file says where a line starts. In the field, the alignment keys do nothing, and the browser does not get them either.
+- **A different font, size or colour for part of a text.** They are one per box and one per line.
+- **Form fields, notes and comments.** Their values are plain text in the PDF. PDF has a rich text form of a field's value, which Pli does not write and which many readers ignore, so these keys are left to the browser there.
+
+Underline and strikethrough are saved as thin lines drawn under or through the letters ([why](/pdf/text-and-redaction/#formatting-part-of-a-line)).
+
 ## Annotation tools
 
 A letter chooses a tool when nothing is being typed and the focus is in the pages or the ribbon, not in the sidebar, the properties panel or the organise view.
@@ -103,7 +130,8 @@ A letter chooses a tool when nothing is being typed and the focus is in the page
 | Ctrl with Z, Ctrl with Shift with Z | Undo, redo |
 | Ctrl with Enter | Send a comment; in a text box, finish typing |
 | Ctrl with Alt with M | Comment on the selected text (it is highlighted and its comment opens); with no text selected, put the Note tool down |
-| Ctrl with B, Ctrl with I | Bold and italic for the selected text boxes, and while typing in one |
+| Ctrl with B, I, U, Ctrl with Shift with X | Bold, italic, underline, strikethrough for the selected text boxes. While typing in one, see [Formatting text](#formatting-text) |
+| Ctrl with \\, Ctrl with Shift with . and , | Clear those formats; larger and smaller text, for the selected text boxes |
 | Double click | Finish a polyline or polygon (a click on the first point finishes a polygon) |
 
 ## Edit text and pictures
@@ -151,10 +179,10 @@ Prepare form (see [Forms](/pdf/forms/#in-the-editor)):
 The groups are registered in one place, so a help dialog can list them all:
 
 ```ts
-import { editShortcutTable, formShortcutTable, pageShortcutTable, registerShortcuts, shortcutGroups, viewerShortcutTable } from "@pli.dev/pdf-react";
+import { editShortcutTable, formShortcutTable, pageShortcutTable, registerShortcuts, shortcutGroups, textShortcutTable, viewerShortcutTable } from "@pli.dev/pdf-react";
 
 for (const { group, rows } of shortcutGroups()) {
-  console.log(group);                                   // "Viewer", "Pages and files", "Forms", "Annotations", "Edit text and pictures"
+  console.log(group);                                   // "Viewer", "Pages and files", "Forms", "Text formatting", "Annotations", "Edit text and pictures"
   for (const row of rows) console.log(`  ${row.keys}: ${row.action}`);
 }
 
@@ -166,6 +194,7 @@ pageShortcutTable().length;     // the rows of one group, as data
 editShortcutTable().length;
 viewerShortcutTable().length;
 formShortcutTable().length;
+textShortcutTable().length;
 ```
 
 `shortcutTable()` gives the annotation rows, `editShortcutTable()` the edit tool's, and `claimKey(event)` lets two handlers of one key (undo, say) decide which of them does it: the first to call it gets `true`. The modifier is written for the platform: `⌘` on a Mac, `Ctrl+` elsewhere (`SHORTCUT_MOD`).

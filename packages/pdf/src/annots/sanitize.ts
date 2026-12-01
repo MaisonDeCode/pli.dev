@@ -1,5 +1,6 @@
 /** Makes an annotation safe to write: finite numbers, boxes with a positive size, usable colours and dash patterns. What is fixed is not reported: the values were not meaningful. */
 import type { Annotation, Pt, Rect, StrokeStyle } from "../model";
+import { cleanSpans } from "../rich";
 
 const fin = (n: unknown, fallback = 0): number => (typeof n === "number" && Number.isFinite(n) ? n : fallback);
 const color = (c: unknown, fallback = "#000000"): string => (typeof c === "string" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim()) ? c.trim() : fallback);
@@ -38,8 +39,11 @@ export function sanitize(a: Annotation): Annotation {
       return { ...a, ...base, points: (a.points ?? []).map(pt), stroke: stroke(a.stroke), ...(a.fill ? { fill: color(a.fill) } : {}) };
     case "freetext": {
       const size = fin(a.style?.size, 12);
+      const { spans, ...box } = a;
+      const clean = cleanSpans(spans, typeof a.text === "string" ? a.text.length : 0);
       return {
-        ...a,
+        ...box,
+        ...(clean ? { spans: clean } : {}),
         ...base,
         rect: rect(a.rect),
         text: typeof a.text === "string" ? a.text : "",

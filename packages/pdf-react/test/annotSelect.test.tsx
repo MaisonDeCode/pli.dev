@@ -294,8 +294,8 @@ describe("keyboard", () => {
     await run(() => m.c().closePopover());
     await run(() => m.c().select([t!]));
     await key(scroller(), "Enter");
-    expect(q("textarea.pli-pdf-text-editor")).toBeTruthy();
-    expect((q("textarea.pli-pdf-text-editor") as HTMLTextAreaElement).value).toBe("hello");
+    expect(q(".pli-pdf-text-editor")).toBeTruthy();
+    expect(q(".pli-pdf-text-editor").textContent).toBe("hello");
   });
 
   it("leaves the keys of the thumbnails and the sidebar to them, and Escape clears a selection when no tool is on", async () => {

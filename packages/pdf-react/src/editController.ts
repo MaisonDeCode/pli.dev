@@ -1,5 +1,6 @@
 import type { FontRegistry } from "@pli.dev/core";
-import type { PageEdit, PdfPicture, PdfSession } from "@pli.dev/pdf";
+import { TEXT_MARKS, dropMarks, hasMark, replaceRich, richText, type FullMarks, type PageEdit, type PdfPicture, type PdfSession, type RichText, type TextMark, type TextMarks, type TextSpan } from "@pli.dev/pdf";
+import { applyMarks, markIsOn, nextSize, type FormatCommand, type TextSelection } from "./richEdit";
 import { editorFrame, hitContent, pageContent, type EditImage, type EditRun, type PageContent } from "./editGeometry";
 import type { PdfViewContext } from "./extensions";
 import { fileToPicture } from "./signatures";
@@ -25,6 +26,10 @@ export interface EditStyle {
   color?: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  /** Parts of the new text whose bold, italic, underline or strikethrough differs from the rest. */
+  spans?: TextSpan[];
   fit?: "none" | "shrink";
 }
 
@@ -41,6 +46,34 @@ export interface Editing {
   text: string;
   /** Only what was chosen: unset fields follow the page's font. */
   style: EditStyle;
+  /** Where the caret or the selection is in the text. */
+  selection: TextSelection;
+  /** Formats chosen at the caret, for what is typed next. */
+  typing?: TextMarks;
+}
+
+/** The formats the line has on the page: its font's weight and slant. (A line drawn under it is a drawing, not part of the text.) */
+export const runMarks = (run: EditRun): FullMarks => ({ bold: !!run.font.bold, italic: !!run.font.italic, underline: false, strike: false });
+
+/** The new text of a line with the formats of its parts. */
+export const editText = (run: EditRun, text: string, style: EditStyle): RichText => richText(text, wholeMarks(run, style), style.spans);
+
+const wholeMarks = (run: EditRun, style: EditStyle): FullMarks => {
+  const own = runMarks(run);
+  return { bold: style.bold ?? own.bold, italic: style.italic ?? own.italic, underline: style.underline ?? own.underline, strike: style.strike ?? own.strike };
+};
+
+/** The style of an edit whose text is `value`: only what differs from the line on the page is said. */
+export function styleWith(run: EditRun, style: EditStyle, value: RichText): EditStyle {
+  const own = runMarks(run);
+  const out: EditStyle = { ...style };
+  for (const mark of TEXT_MARKS) {
+    if (value.base[mark] === own[mark]) delete out[mark];
+    else out[mark] = value.base[mark];
+  }
+  if (value.spans.length) out.spans = value.spans;
+  else delete out.spans;
+  return out;
 }
 
 /** One change waiting for the save, as the Edits tab lists it. */
@@ -82,11 +115,17 @@ export function styleOfEdit(e: Extract<PageEdit, { type: "text" }> | undefined):
   if (e.color !== undefined) out.color = e.color;
   if (e.bold !== undefined) out.bold = e.bold;
   if (e.italic !== undefined) out.italic = e.italic;
+  if (e.underline !== undefined) out.underline = e.underline;
+  if (e.strike !== undefined) out.strike = e.strike;
+  if (e.spans !== undefined) out.spans = e.spans;
   if (e.fit !== undefined) out.fit = e.fit;
   return out;
 }
 
-const sameStyle = (a: EditStyle, b: EditStyle): boolean => JSON.stringify([a.family, a.size, a.color, a.bold, a.italic, a.fit]) === JSON.stringify([b.family, b.size, b.color, b.bold, b.italic, b.fit]);
+const styleKey = (s: EditStyle): string => JSON.stringify([s.family, s.size, s.color, s.bold, s.italic, s.underline, s.strike, s.spans, s.fit]);
+const sameStyle = (a: EditStyle, b: EditStyle): boolean => styleKey(a) === styleKey(b);
+
+const planKey = (e: Extract<PageEdit, { type: "text" }>): string => JSON.stringify([e.run, e.text, e.family, e.size, e.color, e.bold, e.italic, e.underline, e.strike, e.spans, e.fit]);
 
 export class EditController extends Store {
   readonly session: PdfSession;
@@ -198,6 +237,12 @@ export class EditController extends Store {
     return entry.load;
   }
 
+  /** What has been read of a page, without asking for it to be read (for drawing that only watches). */
+  peek(pageId: string): PageContent {
+    const load = this.#pages.get(pageId)?.load;
+    return load?.state === "ready" ? load.content : EMPTY;
+  }
+
   /** Waits until a page's content is read. */
   async ready(pageId: string): Promise<PageContent> {
     this.load(pageId);
@@ -293,19 +338,115 @@ export class EditController extends Store {
   beginEdit(pageId: string, run: EditRun): void {
     if (this.readOnly || !run.editable) return;
     const pending = this.textEdit(pageId, run.id);
-    this.editing = { page: pageId, run, text: pending ? pending.text : run.text, style: styleOfEdit(pending) };
+    const text = pending ? pending.text : run.text;
+    this.editing = { page: pageId, run, text, style: styleOfEdit(pending), selection: { start: text.length, end: text.length } };
     this.selected = { page: pageId, kind: "run", id: run.id };
     this.editingWarnings = [];
     this.emit();
   }
 
-  /** The text typed so far. One line: a line break becomes a space. */
-  setText(text: string): void {
+  /** The text typed so far, and where the caret is. One line: a line break becomes a space. */
+  setText(typed: string, caret?: number): void {
     const e = this.editing;
     if (!e) return;
-    this.editing = { ...e, text: text.replace(/\r?\n/g, " ") };
+    const text = typed.replace(/[\r\n]/g, " ");
+    const value = replaceRich(editText(e.run, e.text, e.style), text, { caret, typing: e.typing });
+    const at = caret ?? text.length;
+    this.editing = { ...e, text, style: styleWith(e.run, e.style, value), selection: { start: at, end: at }, typing: text === e.text ? e.typing : undefined };
     this.emit();
     this.#planTyping();
+  }
+
+  /** The caret or selection of the line being typed moved. Formats chosen at the old place are forgotten. */
+  selectText(selection: TextSelection): void {
+    const e = this.editing;
+    if (!e || (e.selection.start === selection.start && e.selection.end === selection.end)) return;
+    this.editing = { ...e, selection, typing: undefined };
+    this.emit();
+  }
+
+  /** Undo or redo inside the field. */
+  restoreText(value: RichText, selection: TextSelection): void {
+    const e = this.editing;
+    if (!e) return;
+    this.editing = { ...e, text: value.text, style: styleWith(e.run, e.style, value), selection, typing: undefined };
+    this.emit();
+    this.#planTyping();
+  }
+
+  // ---- formats ---------------------------------------------------------------------------------------------------------
+
+  /** The line formats apply to when none is being typed in: the selected one, with what is waiting for it. */
+  #formatTarget(): { page: string; run: EditRun; text: string; style: EditStyle } | null {
+    const sel = this.selected;
+    if (this.readOnly || !this.active || !sel || sel.kind !== "run") return null;
+    const run = this.run(sel.page, sel.id);
+    if (!run || !run.editable) return null;
+    const pending = this.textEdit(sel.page, run.id);
+    return { page: sel.page, run, text: pending ? pending.text : run.text, style: styleOfEdit(pending) };
+  }
+
+  /** Whether a format shows as on: in the line being typed (the selection, or what is typed next), or in the whole selected line. */
+  textMarkOn(mark: TextMark): boolean {
+    const e = this.editing;
+    if (e) return markIsOn(editText(e.run, e.text, e.style), e.selection, e.typing, mark);
+    const t = this.#formatTarget();
+    if (!t) return false;
+    return t.text === "" ? wholeMarks(t.run, t.style)[mark] : hasMark(editText(t.run, t.text, t.style), mark, 0, t.text.length);
+  }
+
+  /**
+   * Bold, italic, underline or strikethrough: on the selected text of the line being typed (at a caret, on what is typed
+   * next), or on the whole of the selected line. Returns whether there was a line.
+   */
+  toggleTextStyle(mark: TextMark): boolean {
+    if (this.readOnly || (!this.editing && !this.#formatTarget())) return false;
+    this.#setMarks({ [mark]: !this.textMarkOn(mark) });
+    return true;
+  }
+
+  /** The same text, back to the weight and slant the line has on the page, with nothing under or through it. */
+  clearTextFormatting(): boolean {
+    const run = this.editing?.run ?? this.#formatTarget()?.run;
+    if (this.readOnly || !run) return false;
+    this.#setMarks(runMarks(run));
+    return true;
+  }
+
+  #setMarks(marks: TextMarks): void {
+    const e = this.editing;
+    if (e) {
+      const done = applyMarks(editText(e.run, e.text, e.style), e.selection, e.typing, marks);
+      this.editing = { ...e, style: done.typing ? e.style : styleWith(e.run, e.style, done.value), typing: done.typing };
+      this.emit();
+      this.#planTyping();
+      return;
+    }
+    const t = this.#formatTarget();
+    if (!t) return;
+    let value = editText(t.run, t.text, t.style);
+    for (const mark of TEXT_MARKS) {
+      if (marks[mark] === undefined) continue;
+      value = { text: value.text, base: { ...value.base, [mark]: marks[mark]! }, spans: dropMarks(value.spans, [mark]) };
+    }
+    void this.#write(t.page, t.run, t.text, styleWith(t.run, t.style, value));
+  }
+
+  /** The next size up or down for the line. */
+  stepTextSize(dir: 1 | -1): boolean {
+    const e = this.editing;
+    const t = e ?? this.#formatTarget();
+    if (this.readOnly || !t) return false;
+    const size = nextSize(t.style.size ?? t.run.font.size, dir);
+    if (size !== undefined) void this.setStyle({ size });
+    return true;
+  }
+
+  /** A format asked for by a key. A line of page text has no alignment of its own: it starts where it starts. */
+  formatText(command: FormatCommand): void {
+    if (command.type === "mark") this.toggleTextStyle(command.mark);
+    else if (command.type === "clear") this.clearTextFormatting();
+    else if (command.type === "size") this.stepTextSize(command.dir);
   }
 
   #planTyping(): void {
@@ -338,6 +479,13 @@ export class EditController extends Store {
       for (const [k, v] of Object.entries(patch)) {
         if (v === undefined) delete (out as Record<string, unknown>)[k];
         else (out as Record<string, unknown>)[k] = v;
+      }
+      // A mark given for the whole line applies to all of it.
+      const said = TEXT_MARKS.filter((mark) => mark in patch);
+      if (said.length && !("spans" in patch)) {
+        const spans = dropMarks(out.spans, said);
+        if (spans.length) out.spans = spans;
+        else delete out.spans;
       }
       return out;
     };
@@ -494,14 +642,14 @@ export class EditController extends Store {
       for (const e of page.edits ?? []) {
         if (e.type !== "text") continue;
         live.add(e.id);
-        const key = JSON.stringify([e.run, e.text, e.family, e.size, e.color, e.bold, e.italic, e.fit]);
+        const key = planKey(e);
         if (this.#plans.get(e.id)?.key === key || this.#planning.has(`${e.id}|${key}`)) continue;
         this.#planning.add(`${e.id}|${key}`);
         void this.#warningsFor(page.id, e.run, e.text, styleOfEdit(e)).then((warnings) => {
           this.#planning.delete(`${e.id}|${key}`);
           // The edit may have changed while the plan was being made.
           const now = this.session.doc.pages.flatMap((p) => p.edits ?? []).find((x) => x.id === e.id);
-          if (!now || now.type !== "text" || JSON.stringify([now.run, now.text, now.family, now.size, now.color, now.bold, now.italic, now.fit]) !== key) return;
+          if (!now || now.type !== "text" || planKey(now) !== key) return;
           this.#plans.set(e.id, { key, warnings });
           this.emit();
         });
@@ -518,13 +666,15 @@ export class EditController extends Store {
   // ---- looks ------------------------------------------------------------------------------------------------------------
 
   /** What the new text will look like for a run: the choices made, else the page's own font. */
-  looks(run: EditRun, style: EditStyle): { family: string; size: number; color: string; bold: boolean; italic: boolean; fit: "none" | "shrink" } {
+  looks(run: EditRun, style: EditStyle): { family: string; size: number; color: string; bold: boolean; italic: boolean; underline: boolean; strike: boolean; fit: "none" | "shrink" } {
     return {
       family: style.family ?? run.font.family,
       size: style.size ?? run.font.size,
       color: style.color ?? run.color ?? "#000000",
       bold: style.bold ?? !!run.font.bold,
       italic: style.italic ?? !!run.font.italic,
+      underline: !!style.underline,
+      strike: !!style.strike,
       fit: style.fit ?? "none",
     };
   }

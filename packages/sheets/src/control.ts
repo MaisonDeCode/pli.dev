@@ -55,3 +55,34 @@ export function checkAgainstControl(control: CellControl | undefined, next: Cell
     }
   }
 }
+
+/** The part of a cell's text that is being typed as a choice: all of it, or after the last separator when the cell holds several. */
+export function typedFragment(text: string, multiple: boolean, separator: string = MULTI_SEPARATOR): string {
+  if (!multiple) return text;
+  const bare = separator.trim() === "" ? separator : separator.trim();
+  const at = text.lastIndexOf(bare);
+  return (at < 0 ? text : text.slice(at + bare.length)).trimStart();
+}
+
+/**
+ * The choices that match what is being typed, for the list of a dropdown. Case doesn't matter and the text can be
+ * anywhere in a choice; those that start with it come first, each group in the order of the list. Nothing typed (or
+ * only spaces) keeps them all. `textOf` says what a choice is matched on (a label and a value, say); the first
+ * choice with a given text is kept and later copies are left out.
+ */
+export function filterChoices<T = string>(choices: readonly T[], typed: string, textOf: (choice: T) => string | readonly string[] = (c) => String(c)): T[] {
+  const needle = typed.trim().toLowerCase();
+  const seen = new Set<string>();
+  const first: T[] = [];
+  const later: T[] = [];
+  for (const choice of choices) {
+    const texts = [textOf(choice)].flat().map((t) => t.toLowerCase());
+    const key = texts.join("\u0000");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (needle === "") first.push(choice);
+    else if (texts.some((t) => t.startsWith(needle))) first.push(choice);
+    else if (texts.some((t) => t.includes(needle))) later.push(choice);
+  }
+  return [...first, ...later];
+}

@@ -85,8 +85,7 @@ function Swatches({ label, value, onChange, none }: { label: string; value: stri
 
 /**
  * What the panel would show now, as one string for the viewer (`rightPanelKey`): the selected annotations, or nothing. While a
- * drawing tool is on the panel is about the tool's next stroke, which does not open it by itself (it would cover the page
- * the person is about to draw on): it is there when the Properties button is pressed.
+ * drawing tool is on the panel is about the tool's next stroke, which is not something selected: no dot for it.
  */
 export function propertiesKey(c: AnnotController): string | null {
   if (c.toolId && c.toolId !== "select" && TOOL_STYLE[c.toolId as ToolId]) return null;

@@ -1,6 +1,7 @@
 import { createId, PliError } from "@pli.dev/core";
 import { analyzeSessionPage } from "../content/read";
-import { planFont, type FontPlan } from "../content/rewrite";
+import { planSegments, type FontPlan } from "../content/rewrite";
+import { moveSpans, type TextSpan } from "../rich";
 import { overlaps } from "../content/interpreter";
 import { buildMatcher, searchPage, type PageImage, type PageText, type SearchHit, type SearchOptions, type TextRun } from "../content/text";
 import type { Annotation, PageEdit, PdfPicture, Rect, RedactAnnot } from "../model";
@@ -28,6 +29,10 @@ export interface TextEditOptions {
   color?: string;
   bold?: boolean;
   italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  /** Parts of the new text whose bold, italic, underline or strikethrough differs from the rest. Offsets into the new text. */
+  spans?: TextSpan[];
   fit?: "none" | "shrink";
   /** The page the run is on (otherwise every page whose number in its file matches the run id is tried). */
   page?: string;
@@ -388,6 +393,13 @@ export class ContentCommands {
         changed = true;
         if (dryRun) continue;
         const kept = pending ? Object.fromEntries(Object.entries(pending).filter(([k]) => !["id", "type", "run", "text", "oldText"].includes(k))) : {};
+        // Formatting of parts of an earlier edit stays on the characters it was put on.
+        if (pending?.spans) {
+          const base = { bold: pending.bold ?? !!run.font.bold, italic: pending.italic ?? !!run.font.italic, underline: pending.underline, strike: pending.strike };
+          const moved = moveSpans(current, next, base, pending.spans);
+          if (moved.length) (kept as { spans?: TextSpan[] }).spans = moved;
+          else delete (kept as { spans?: TextSpan[] }).spans;
+        }
         const edit: PageEdit = { id: createId("e_"), type: "text", run: run.id, text: next, oldText: run.text, ...kept } as PageEdit;
         edits = [...edits.filter((e) => !(e.type === "text" && e.run === run.id)), edit];
       }
@@ -410,16 +422,17 @@ export class ContentCommands {
     const { analysis } = await analyzeSessionPage(this.session, pageId);
     const raw = analysis!.raws.find((r) => r.id === runId)!;
     const op = raw.pieces[0]!.op;
-    const font = planFont(op, { text, family: options.family, bold: options.bold, italic: options.italic }, fonts, analysis!.interpreter.used.get(op.font));
+    const written = planSegments(op, { text, family: options.family, bold: options.bold, italic: options.italic, underline: options.underline, strike: options.strike, spans: options.spans }, fonts, analysis!.interpreter.used.get(op.font));
+    const font = written.font;
     const scale = op.em / (Math.abs(op.size) || 1);
     const size = options.size ? options.size / scale : op.size;
-    const width = font.widthEm * Math.abs(size) * op.th * scale;
+    const width = written.widthEm * Math.abs(size) * op.th * scale;
     const first = op.glyphs[raw.pieces[0]!.from]!;
     const lastPiece = raw.pieces[raw.pieces.length - 1]!;
     const last = lastPiece.op.glyphs[lastPiece.to - 1]!;
     const oldWidth = (last.end_[0] - first.origin[0]) * op.dir[0] + (last.end_[1] - first.origin[1]) * op.dir[1];
     const fits = width <= oldWidth * 1.01 + 0.5;
-    return { font, width, oldWidth, fits, warnings: [...font.notes, ...(fits ? [] : [`The new text is wider than the old (${Math.round(width)} pt against ${Math.round(oldWidth)} pt).`])] };
+    return { font, width, oldWidth, fits, warnings: [...written.notes, ...(fits ? [] : [`The new text is wider than the old (${Math.round(width)} pt against ${Math.round(oldWidth)} pt).`])] };
   }
 
   /**

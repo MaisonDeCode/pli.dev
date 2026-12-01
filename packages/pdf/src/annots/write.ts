@@ -10,14 +10,32 @@ import { PdfDict, PdfName, PdfRef, PdfStream, PdfString, isArray, isDict, isRef,
 import { cloneDirect, type Overlay } from "../cos/overlay";
 import { inheritedPageAttr } from "../cos/pagetree";
 import { standardFamilyFor } from "../fonts/standard";
-import type { Annotation, LineEnd, PdfAnchor, PdfDoc, PdfPicture, Page, StrokeStyle } from "../model";
+import type { Annotation, FreeTextAnnot, LineEnd, PdfAnchor, PdfDoc, PdfPicture, Page, StrokeStyle } from "../model";
+import { fullMarks, textSegments } from "../rich";
 import { pdfDate } from "../saver";
 import { buildAppearance, drawState, emptyAppearance, finishState, type DrawState } from "./appearance";
 import { rectToPdf, type Box } from "./geometry";
-import { PLI_AUTHOR, PLI_BORDER, PLI_SIGNATURE, PLI_STAMP } from "./keys";
+import { PLI_AUTHOR, PLI_BORDER, PLI_RICH, PLI_SIGNATURE, PLI_STAMP } from "./keys";
 import { READ_SUBTYPES, readAnnotation, type ReadEnv } from "./read";
 import { sanitize } from "./sanitize";
 import { canonical, colorArray, nameOf, numbers } from "./util";
+
+const decorationCss = (m: { underline?: boolean; strike?: boolean }): string => [m.underline ? "underline" : "", m.strike ? "line-through" : ""].filter(Boolean).join(" ");
+
+const xml = (text: string): string => text.replace(/[\u0000-\u0008\u000b-\u001f]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The `/RC` rich text of a free text box: one paragraph per line, one span per stretch that looks the same. */
+function richContent(a: FreeTextAnnot): string {
+  const paragraphs: string[] = [""];
+  for (const seg of textSegments(a.text, a.style, a.spans)) {
+    const css = `font-weight:${seg.bold ? "bold" : "normal"};font-style:${seg.italic ? "italic" : "normal"};text-decoration:${decorationCss(seg) || "none"}`;
+    seg.text.split("\n").forEach((part, i) => {
+      if (i > 0) paragraphs.push("");
+      if (part !== "") paragraphs[paragraphs.length - 1] += `<span style="${css}">${xml(part)}</span>`;
+    });
+  }
+  return `<?xml version="1.0"?><body xmlns="http://www.w3.org/1999/xhtml" xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/" xfa:APIVersion="Acrobat:11.0.0" xfa:spec="2.0.2">${paragraphs.map((p) => `<p>${p}</p>`).join("")}</body>`;
+}
 
 // ---- Pages --------------------------------------------------------------------------------------------------------
 
@@ -81,7 +99,7 @@ const SUBTYPE: Record<Annotation["type"], string> = {
 /** The entries Pli writes: they are removed from an existing dictionary before it is filled in again. Everything else (`/Popup`, `/StructParent`, private entries of other tools) stays. */
 const OWNED = [
   "Subtype", "Rect", "F", "NM", "T", "M", "CreationDate", "Contents", "C", "CA", "AP", "AS", "P", "QuadPoints", "InkList", "BS", "Border", "BE", "BEI", "IC", "RD", "L", "LE", "LL", "LLE", "LLO", "CP", "CL",
-  "Vertices", "DA", "DS", "RC", "Q", "Name", "Open", "A", "AA", "Dest", "H", "OverlayText", "Repeat", "State", "StateModel", "IT", "Subj", "Cap", "Measure", PLI_AUTHOR, PLI_BORDER, PLI_STAMP, PLI_SIGNATURE,
+  "Vertices", "DA", "DS", "RC", "Q", "Name", "Open", "A", "AA", "Dest", "H", "OverlayText", "Repeat", "State", "StateModel", "IT", "Subj", "Cap", "Measure", PLI_AUTHOR, PLI_BORDER, PLI_STAMP, PLI_SIGNATURE, PLI_RICH,
 ];
 
 const END_NAMES: Record<LineEnd, string> = { none: "None", arrow: "ClosedArrow", "open-arrow": "OpenArrow", "closed-arrow": "ClosedArrow", circle: "Circle", square: "Square", diamond: "Diamond", butt: "Butt", slash: "Slash" };
@@ -184,7 +202,13 @@ function fillDict(d: PdfDict, a: Annotation, i: DictInput): void {
       const fam = standardFamilyFor(style.family);
       const abbr = DA_FONT[fam]![(style.bold ? 1 : 0) + (style.italic ? 2 : 0)]!;
       d.set("DA", pdfText(`${colorArray(style.color).join(" ")} rg /${abbr} ${round(style.size)} Tf`));
-      d.set("DS", pdfText(`font: ${style.bold ? "bold " : ""}${style.italic ? "italic " : ""}${style.family} ${round(style.size)}pt; text-align:${style.align ?? "left"}; color:${style.color}`));
+      const decoration = decorationCss(style);
+      d.set("DS", pdfText(`font: ${style.bold ? "bold " : ""}${style.italic ? "italic " : ""}${style.family} ${round(style.size)}pt; text-align:${style.align ?? "left"}; color:${style.color}${decoration ? `; text-decoration:${decoration}` : ""}`));
+      if (style.underline || style.strike || a.spans?.length) {
+        // `/RC` is how PDF says that parts of the text differ (other readers use it when they edit the box); `PliRich` is what Pli reads back.
+        d.set("RC", pdfText(richContent(a)));
+        d.set(PLI_RICH, pdfText(JSON.stringify({ t: a.text, b: fullMarks(style), s: a.spans ?? [] })));
+      }
       d.set("Q", style.align === "center" ? 1 : style.align === "right" ? 2 : 0);
       if (a.fill) d.set("C", colorArray(a.fill));
       d.set("BS", borderStyle({ color: a.stroke?.color ?? "#000000", width: a.stroke?.width ?? 0, dash: a.stroke?.dash }));

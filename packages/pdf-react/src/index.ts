@@ -1,6 +1,7 @@
 export { PliPdf, type PliPdfHandle, type PliPdfProps } from "./PliPdf";
 export { PageView, TextLayer, textWidth, type PageHighlight, type PageViewProps } from "./PageView";
 export { Thumbnails, thumbSize, THUMB_HEIGHT, THUMB_WIDTH, type ThumbnailsProps } from "./Thumbnails";
+export { THUMB_REFRESH_MS, type ThumbLayerSource } from "./ThumbLayers";
 export { Outline, outlineFromDoc, outlineFromRendered, type OutlineNode, type OutlineProps } from "./Outline";
 export { PdfToolbar, VIEW_MODES, type PdfToolbarProps } from "./Toolbar";
 export { PdfStatusBar, PageNumberBox, ZoomDropdown, zoomEntries, type PdfStatusBarProps, type PageNumberBoxProps } from "./StatusBar";
@@ -9,6 +10,7 @@ export { LAYOUTS, LiveMenuBar, TitleBar, buildCommands, buildMenus, type ChromeD
 export { PropertiesDialog, ShortcutsDialog, WordCountDialog, describeSize } from "./HelpDialogs";
 export { ReplaceDialog, ReplaceRow, skippedText, useReplace, type ReplaceState } from "./replace";
 export { FormatBar, formatMenu } from "./FormatBar";
+export { formatKey, textShortcutTable, FONT_SIZES, type EditorKey, type FormatCommand, type FormatKeyEvent, type TextSelection } from "./richEdit";
 export { annotCommands, annotMenus, toolCommand } from "./annotMenus";
 export { FindBar, findStatus, useFind, type FindBarProps, type FindState } from "./find";
 export { usePdfView, PdfViewContextValue, type PageContext, type PagePointerEvent, type PdfPanel, type PdfTool, type PdfViewContext } from "./extensions";

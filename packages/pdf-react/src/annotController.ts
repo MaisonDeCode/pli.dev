@@ -1,5 +1,7 @@
 import { createId, userColor, Users, type CommentClient, type FontRegistry, type Peer, type StorageClient } from "@pli.dev/core";
 import { findAnnot, type Annotation, type FreeTextAnnot, type NoteAnnot, type PdfAnchor, type PdfOp, type PdfPicture, type PdfSession, type Pt, type Rect, type StampAnnot, type TextStyle } from "@pli.dev/pdf";
+import { TEXT_MARKS, dropMarks, hasMark, replaceRich, richText, type RichText, type TextMark, type TextMarks } from "@pli.dev/pdf";
+import { applyMarks, markIsOn, nextSize, type FormatCommand, type TextSelection } from "./richEdit";
 import { ALIGN_LABEL, DISTRIBUTE_LABEL, alignMoves, distributeMoves, type Align, type Distribute, type Move } from "./align";
 import { annotBounds, boundsOfAll, canMove, centredRect, clampRect, fitInside, moveBy, round2, selectionBox } from "./annotGeometry";
 import { cloneStyles, loadStyles, saveStyles, styleKeyOf, type StyleKey, type Styles, type ToolStyle } from "./annotStyles";
@@ -60,6 +62,23 @@ export interface Editing {
   /** The text box being typed in. `isNew` boxes are not in the document until they have text. */
   annot: FreeTextAnnot;
   isNew: boolean;
+  /** Where the caret or the selection is in the text. */
+  selection: TextSelection;
+  /** Formats chosen at the caret, for what is typed next. */
+  typing?: TextMarks;
+}
+
+/** The text of a box with the formats of its parts. */
+export const boxText = (a: FreeTextAnnot): RichText => richText(a.text, a.style, a.spans);
+
+/** What changes on a box for its text to be this. */
+export function boxPatch(a: FreeTextAnnot, value: RichText): Pick<FreeTextAnnot, "text" | "style" | "spans"> {
+  const style: TextStyle = { ...a.style };
+  for (const mark of TEXT_MARKS) {
+    if (value.base[mark]) style[mark] = true;
+    else delete style[mark];
+  }
+  return { text: value.text, style, spans: value.spans.length ? value.spans : undefined };
 }
 
 export interface TextSelectionState {
@@ -369,7 +388,7 @@ export class AnnotController {
     }
     if ("fill" in a) style.fill = a.fill;
     if (a.opacity !== undefined) style.opacity = a.opacity;
-    if (a.type === "freetext") Object.assign(style, { family: a.style.family, size: a.style.size, bold: !!a.style.bold, italic: !!a.style.italic, color: a.style.color, align: a.style.align ?? "left" });
+    if (a.type === "freetext") Object.assign(style, { family: a.style.family, size: a.style.size, bold: !!a.style.bold, italic: !!a.style.italic, underline: !!a.style.underline, strike: !!a.style.strike, color: a.style.color, align: a.style.align ?? "left" });
     if (a.type === "line") Object.assign(style, { startEnd: a.startEnd, endEnd: a.endEnd });
     if (a.type === "note" && a.icon) style.icon = a.icon;
     const merged = { ...this.styles[key], ...style };
@@ -696,7 +715,7 @@ export class AnnotController {
       type: "freetext",
       rect,
       text: "",
-      style: { family: s.family, size: s.size, color: s.color, ...(s.bold ? { bold: true } : {}), ...(s.italic ? { italic: true } : {}), ...(s.align !== "left" ? { align: s.align } : {}) },
+      style: { family: s.family, size: s.size, color: s.color, ...(s.bold ? { bold: true } : {}), ...(s.italic ? { italic: true } : {}), ...(s.underline ? { underline: true } : {}), ...(s.strike ? { strike: true } : {}), ...(s.align !== "left" ? { align: s.align } : {}) },
       ...(s.fill ? { fill: s.fill } : {}),
       ...(s.width > 0 ? { stroke: { color: s.color, width: s.width, ...(s.dash ? { dash: s.dash } : {}) } } : {}),
       ...(s.opacity !== undefined && s.opacity < 1 ? { opacity: s.opacity } : {}),
@@ -708,26 +727,111 @@ export class AnnotController {
 
   beginEdit(pageId: string, annot: FreeTextAnnot, isNew: boolean): void {
     if (annot.locked) return;
-    this.editing = { page: pageId, annot, isNew };
+    this.editing = { page: pageId, annot, isNew, selection: { start: annot.text.length, end: annot.text.length } };
     this.draft = null;
     this.select(isNew ? [] : [annot.id], pageId);
     this.#lastEdit = null;
     this.emit();
   }
 
-  /** Bold or italic for the text box being typed in, or the selected text boxes (all on if the first is off, else all off). Returns whether there was a box. */
-  toggleTextStyle(key: "bold" | "italic"): boolean {
+  /** The text boxes formats apply to when none is being typed in: the selected ones, if the whole selection is text boxes. */
+  #textBoxes(): FreeTextAnnot[] {
+    const boxes = this.selected.filter((a): a is FreeTextAnnot => a.type === "freetext" && !a.locked);
+    return boxes.length === this.selected.length ? boxes : [];
+  }
+
+  /** Whether a format shows as on: in the box being typed in (the selection, or what is typed next), or in all of the selected boxes. */
+  textMarkOn(mark: TextMark): boolean {
+    const e = this.editing;
+    if (e) return markIsOn(boxText(e.annot), e.selection, e.typing, mark);
+    const boxes = this.#textBoxes();
+    return boxes.length > 0 && boxes.every((b) => (b.text === "" ? !!b.style[mark] : hasMark(boxText(b), mark, 0, b.text.length)));
+  }
+
+  /**
+   * Bold, italic, underline or strikethrough: on the selected text of the box being typed in (at a caret, on what is typed
+   * next), or on the whole of the selected text boxes (off when all of them have it). Returns whether there was a box.
+   */
+  toggleTextStyle(mark: TextMark): boolean {
     if (this.readOnly) return false;
+    if (!this.editing && this.#textBoxes().length === 0) return false;
+    this.#setTextMarks({ [mark]: !this.textMarkOn(mark) });
+    return true;
+  }
+
+  /** Takes bold, italic, underline and strikethrough off the same text `toggleTextStyle` would change. */
+  clearTextFormatting(): boolean {
+    if (this.readOnly) return false;
+    if (!this.editing && this.#textBoxes().length === 0) return false;
+    this.#setTextMarks({ bold: false, italic: false, underline: false, strike: false });
+    return true;
+  }
+
+  #setTextMarks(marks: TextMarks): void {
     const e = this.editing;
     if (e) {
-      this.editText({ style: { ...e.annot.style, [key]: !e.annot.style[key] } as TextStyle });
-      return true;
+      const done = applyMarks(boxText(e.annot), e.selection, e.typing, marks);
+      this.editing = { ...e, typing: done.typing };
+      if (done.value.text !== "" && !done.typing) this.editText(boxPatch(e.annot, done.value));
+      else this.emit();
+      return;
     }
-    const boxes = this.selected.filter((a): a is FreeTextAnnot => a.type === "freetext" && !a.locked);
-    if (boxes.length === 0 || boxes.length !== this.selected.length) return false;
-    const on = !boxes[0]!.style[key];
-    this.patch(boxes.map((b) => b.id), (a) => withText(a, { [key]: on }), "text");
+    const said = TEXT_MARKS.filter((m) => marks[m] !== undefined);
+    this.patch(
+      this.#textBoxes().map((b) => b.id),
+      (a) => {
+        if (a.type !== "freetext") return {};
+        const spans = dropMarks(a.spans, said);
+        return { ...withText(a, marks), spans: spans.length ? spans : undefined } as Partial<Annotation>;
+      },
+      "text",
+    );
+  }
+
+  /** The next size up or down, for the whole of the box being typed in or of the selected boxes. */
+  stepTextSize(dir: 1 | -1): boolean {
+    const e = this.editing;
+    const boxes = e ? [e.annot] : this.#textBoxes();
+    if (this.readOnly || boxes.length === 0) return false;
+    const size = nextSize(boxes[0]!.style.size, dir);
+    if (size === undefined) return true;
+    if (e) this.editText({ style: { ...e.annot.style, size } });
+    else this.patch(boxes.map((b) => b.id), (a) => withText(a, { size }), "text");
     return true;
+  }
+
+  /** A format asked for by a key while typing in the box. */
+  formatText(command: FormatCommand): void {
+    if (command.type === "mark") this.toggleTextStyle(command.mark);
+    else if (command.type === "clear") this.clearTextFormatting();
+    else if (command.type === "size") this.stepTextSize(command.dir);
+    else if (this.editing) this.editText({ style: { ...this.editing.annot.style, align: command.align } });
+  }
+
+  /** The caret or selection of the box being typed in moved. Formats chosen at the old place are forgotten. */
+  selectText(selection: TextSelection): void {
+    const e = this.editing;
+    if (!e || (e.selection.start === selection.start && e.selection.end === selection.end)) return;
+    this.editing = { ...e, selection, typing: undefined };
+    this.emit();
+  }
+
+  /** The person typed: the new string and where the caret is. New characters take the formats of their neighbours, or those chosen. */
+  typeText(text: string, caret: number): void {
+    const e = this.editing;
+    if (!e) return;
+    const value = replaceRich(boxText(e.annot), text, { caret, typing: e.typing });
+    this.editing = { ...e, selection: { start: caret, end: caret }, typing: text === e.annot.text ? e.typing : undefined };
+    if (text !== e.annot.text) this.editText(boxPatch(e.annot, value));
+    else this.emit();
+  }
+
+  /** Undo or redo inside the field. */
+  restoreText(value: RichText, selection: TextSelection): void {
+    const e = this.editing;
+    if (!e) return;
+    this.editing = { ...e, selection, typing: undefined };
+    this.editText(boxPatch(e.annot, value));
   }
 
   /** Types into the text box being edited. Typing is one undo step: the first change is its own, the rest fold into it. */
@@ -735,6 +839,7 @@ export class AnnotController {
     const e = this.editing;
     if (!e) return;
     const next = { ...e.annot, ...patch } as FreeTextAnnot;
+    if (!next.spans) delete next.spans;
     this.editing = { ...e, annot: next };
     if (!e.isNew) {
       const { id: _id, ...rest } = patch as Record<string, unknown>;

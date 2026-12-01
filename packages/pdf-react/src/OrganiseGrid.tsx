@@ -5,6 +5,7 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import type { Page } from "@pli.dev/pdf";
+import { fieldsByPage, type ThumbLayerSource } from "./ThumbLayers";
 import { keepFocus } from "@pli.dev/react";
 import { useElementBox } from "./hooks";
 import type { PageSources } from "./engine";
@@ -14,6 +15,7 @@ import { PageContextMenu, PageToolbar } from "./PageMenu";
 import { PageIcons as P } from "./pageIcons";
 import type { PageTools } from "./pageTools";
 import { useStore } from "./store";
+import { isEditable } from "./editable";
 
 const PAD = 20;
 const GAP = 16;
@@ -36,11 +38,15 @@ export interface OrganiseGridProps {
   dpr?: number;
   /** The thumbnail width to start with, in CSS pixels. */
   size?: number;
+  /** What was done to the pages, drawn over their pictures. */
+  layers?: ThumbLayerSource;
 }
 
 /** The organise pages view. */
-export function OrganiseGrid({ tools, pages, queue, list, current, selected, onGo, onSelect, onClose, dpr = 1, size: startSize = 150 }: OrganiseGridProps) {
+export function OrganiseGrid({ tools, pages, queue, list, current, selected, onGo, onSelect, onClose, dpr = 1, size: startSize = 150, layers }: OrganiseGridProps) {
   useStore(tools);
+  const fields = layers?.session.doc.fields;
+  const fieldsOn = useMemo(() => fieldsByPage(fields ?? []), [fields]);
   const editable = !tools.readOnly;
   const body = useRef<HTMLDivElement>(null);
   const box = useElementBox(body, FALLBACK);
@@ -314,7 +320,7 @@ export function OrganiseGrid({ tools, pages, queue, list, current, selected, onG
                   onClick={(e) => pick(i, e)}
                   onDoubleClick={() => onClose(i)}
                 >
-                  <Thumb pages={pages} queue={queue} page={page} dpr={dpr} box={thumbBox} />
+                  <Thumb pages={pages} queue={queue} page={page} dpr={dpr} box={thumbBox} layers={layers} index={i} fields={fieldsOn.get(page.id)} />
                   <span className="pli-pdf-thumb-label">{label}</span>
                 </button>
                 {editable && (
@@ -353,4 +359,4 @@ export function OrganiseGrid({ tools, pages, queue, list, current, selected, onG
   );
 }
 
-const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && (/^(input|textarea|select)$/i.test(t.tagName) || t.isContentEditable);
+const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && (/^(input|textarea|select)$/i.test(t.tagName) || isEditable(t));
