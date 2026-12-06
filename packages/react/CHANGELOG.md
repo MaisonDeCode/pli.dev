@@ -1,5 +1,18 @@
 # @pli.dev/react
 
+## 1.5.0
+
+### Minor Changes
+
+- 8d650f0: Sheets has one Borders button instead of two. The separate Border color button is gone: **Line color** is now inside the Borders menu (and **Format > Borders**) and opens the whole palette, the same swatches, no-colour button and custom colour as the other colour buttons. The colour you pick is still given to the lines already on the selected cells, and cells with no lines yet get All borders in that colour, so picking a colour always does something, and the Borders button shows the current line colour as a bar under its icon (a rainbow bar when the selected lines differ). A menu item can now open a panel of your own as its submenu: give a `MenuItem` a `panel` function instead of `items`. `ColorPanel` (the palette on its own) is exported from `@pli.dev/react`.
+
+### Patch Changes
+
+- 909c8ef: The **Saved** indicator is in the same place in every editor: on the right of the title row, before the people and buttons, or at the right edge when there are none. In Documents it was next to the document's name, far from everything else in a wide window; in Sheets, Decks and PDF it came after the avatars.
+- 4b60abb: Menus scroll when they are taller than the window. Before, a long menu such as Insert (or a long list inside a submenu, like the template Field list) ran off the top or bottom of the screen with no way to reach the items past the edge. The menu bar menus, toolbar dropdowns and submenus now stop at the edge of the window and scroll. Submenus are placed against the window, so a menu that scrolls no longer cuts them off. This is shared by every editor's menus.
+- @pli.dev/core@1.5.0
+  - @pli.dev/docs@1.5.0
+
 ## 1.4.0
 
 ### Patch Changes

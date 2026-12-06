@@ -1,5 +1,12 @@
 # @pli.dev/pdf
 
+## 1.5.0
+
+### Patch Changes
+
+- @pli.dev/core@1.5.0
+  - @pli.dev/docs@1.5.0
+
 ## 1.4.0
 
 ### Minor Changes
