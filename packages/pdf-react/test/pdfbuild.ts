@@ -8,6 +8,8 @@ export interface TestPage {
   texts?: { x: number; y: number; size: number; text: string }[];
   /** Filled rectangles, bottom left origin, colour as r g b in 0..1. */
   rects?: { x: number; y: number; w: number; h: number; rgb: [number, number, number] }[];
+  /** Drawing operators written as they are, after the rectangles. */
+  content?: string;
 }
 
 export interface TestOutline {
@@ -28,6 +30,7 @@ export function buildPdf(pages: TestPage[], outline: TestOutline[] = []): Uint8A
   for (const p of pages) {
     let content = "";
     for (const r of p.rects ?? []) content += `${r.rgb.join(" ")} rg ${r.x} ${r.y} ${r.w} ${r.h} re f\n`;
+    if (p.content) content += `${p.content}\n`;
     for (const t of p.texts ?? []) content += `0 g BT /F1 ${t.size} Tf ${t.x} ${t.y} Td (${esc(t.text)}) Tj ET\n`;
     const stream = add(`<< /Length ${content.length} >>\nstream\n${content}endstream`);
     const num = add(

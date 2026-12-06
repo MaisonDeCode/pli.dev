@@ -4,16 +4,16 @@
  *     import { pdfjsRenderer } from "@pli.dev/pdf-react/pdfjs";
  *     <PliPdf session={session} renderer={pdfjsRenderer({ workerSrc })} />
  *
- * pdf.js (`pdfjs-dist`, Apache-2.0, Mozilla) is an optional peer dependency. It is imported with `import("pdfjs-dist")` the
+ * pdf.js (`pdfjs-dist`, Apache-2.0, Mozilla) is a dependency of this package, so there is nothing extra to install. It is imported with `import("pdfjs-dist")` the
  * first time a file is opened, so the 474 KB core and the 1.3 MB worker are not downloaded by pages that never show a PDF.
  *
  * SELF-HOSTING (no network needed): the worker, the character maps (`cmaps/`, for Chinese, Japanese, Korean and other
  * non-Latin fonts that are not embedded) and the standard fonts (`standard_fonts/`, for files that name Helvetica or Times
  * without embedding them) are files in `pdfjs-dist`. Ship them with your app and pass their addresses:
  *
- *     // Vite: `?url` gives the address of the file the build copies
- *     import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
- *     // webpack 5 / Vite / Rollup: the bundler copies the file when the URL is built like this
+ *     // Vite: `?worker&url` builds the worker and gives its address
+ *     import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url";
+ *     // webpack 5 and Rollup: the bundler copies the file when the URL is built like this (the app lists `pdfjs-dist` itself here)
  *     const workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
  *
  *     pdfjsRenderer({
@@ -29,6 +29,12 @@
  * workers do not exist); it still needs `workerSrc`, which pdf.js loads as an ordinary script. To own the worker, create
  * it yourself and pass `worker: new pdfjs.PDFWorker({ port })`.
  *
+ * TABLE RULES: thin filled rectangles (up to 1.25 pt) are painted on whole screen pixels, so table borders are solid and
+ * their corners closed (see `rules.ts`). pdf.js on its own anti-aliases them.
+ *
+ * FILL RULES: a shape is filled by the rule the file gives it, also after an even-odd shape that was off the page, which
+ * would otherwise leave holes in pen strokes (see `evenodd.ts`).
+ *
  * ANNOTATIONS: pages are drawn with `annotationMode: DISABLE`. Pli draws annotations itself from the editable JSON in the
  * session, so a change shows at once and nothing is drawn twice (once by pdf.js from the file, once by Pli).
  *
@@ -37,6 +43,8 @@
  * source file leaves the document. The bytes you pass to `open` are copied (pdf.js would otherwise detach them).
  */
 import { PliError } from "@pli.dev/core";
+import { forgetEvenOdd } from "./evenodd";
+import { snapRules, type RuleOps, type RuleSnapper } from "./rules";
 import { abortError, type OpenOptions, type PdfRenderer, type RenderedDocument, type RenderedOutlineItem, type RenderedPage, type RenderOptions, type TextRun } from "./renderer";
 
 // The slice of the pdf.js API this file uses, so the UI does not depend on its (large, version-bound) types.
@@ -86,6 +94,7 @@ export interface PdfjsModule {
   getDocument(params: Record<string, unknown>): { promise: Promise<PdfjsDocument>; destroy(): Promise<void> };
   GlobalWorkerOptions: { workerSrc: string };
   AnnotationMode?: { DISABLE: number; ENABLE?: number };
+  OPS?: Partial<RuleOps>;
 }
 
 export interface PdfjsRendererOptions {
@@ -144,11 +153,13 @@ class PdfjsRenderedPage implements RenderedPage {
   readonly rotate: number;
   private readonly page: PdfjsPage;
   private readonly mode: number;
+  private readonly ops: Partial<RuleOps> | undefined;
   private textPromise?: Promise<TextRun[]>;
 
-  constructor(page: PdfjsPage, mode: number) {
+  constructor(page: PdfjsPage, mode: number, ops?: Partial<RuleOps>) {
     this.page = page;
     this.mode = mode;
+    this.ops = ops;
     this.width = page.view[2]! - page.view[0]!;
     this.height = page.view[3]! - page.view[1]!;
     this.rotate = ((page.rotate % 360) + 360) % 360;
@@ -160,7 +171,8 @@ class PdfjsRenderedPage implements RenderedPage {
     // `scale` is pixels per unit of the page's own box (what `width` and `height` are measured in, and what the overlays are scaled
     // by); pdf.js would multiply it by the page's /UserUnit and draw a page of user unit 2 four times as many pixels as the viewer
     // asked for (and allots memory for).
-    const viewport = this.page.getViewport({ scale: scale / (this.page.userUnit && this.page.userUnit > 0 ? this.page.userUnit : 1), rotation });
+    const perPoint = scale / (this.page.userUnit && this.page.userUnit > 0 ? this.page.userUnit : 1);
+    const viewport = this.page.getViewport({ scale: perPoint, rotation });
     canvas.width = Math.max(1, Math.ceil(viewport.width));
     canvas.height = Math.max(1, Math.ceil(viewport.height));
     const ctx = canvas.getContext("2d");
@@ -169,7 +181,19 @@ class PdfjsRenderedPage implements RenderedPage {
     // exactly as big as the canvas (not as big as the viewport) makes a point of the page land where the overlay layers, which
     // are scaled by exactly `scale`, put it: otherwise the picture is up to a pixel wider than they are.
     const fit = [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0];
-    const task = this.page.render({ canvas, canvasContext: ctx, viewport, annotationMode: this.mode, ...(Math.abs(fit[0]! - 1) > 1e-9 || Math.abs(fit[3]! - 1) > 1e-9 ? { transform: fit } : {}) });
+    const rules = snapRules(ctx, perPoint, this.ops);
+    const task: PdfjsRenderTask = this.page.render({
+      canvas,
+      canvasContext: ctx,
+      viewport,
+      annotationMode: this.mode,
+      ...(Math.abs(fit[0]! - 1) > 1e-9 || Math.abs(fit[3]! - 1) > 1e-9 ? { transform: fit } : {}),
+      // pdf.js asks about each operation just before drawing it, which is after `render` has returned, so `task` is set.
+      operationsFilter: (index: number, list: Parameters<RuleSnapper["filter"]>[1]) => {
+        forgetEvenOdd(task);
+        return rules ? rules.filter(index, list) : true;
+      },
+    });
     const cancel = () => task.cancel();
     signal?.addEventListener("abort", cancel, { once: true });
     try {
@@ -178,6 +202,7 @@ class PdfjsRenderedPage implements RenderedPage {
       if (signal?.aborted || (e instanceof Error && e.name === "RenderingCancelledException")) throw abortError();
       throw e;
     } finally {
+      rules?.restore();
       signal?.removeEventListener("abort", cancel);
     }
   }
@@ -203,17 +228,20 @@ class PdfjsRenderedDocument implements RenderedDocument {
   private readonly mode: number;
   private readonly cache = new Map<number, Promise<RenderedPage>>();
 
-  constructor(doc: PdfjsDocument, task: { destroy(): Promise<void> }, mode: number) {
+  private readonly ops: Partial<RuleOps> | undefined;
+
+  constructor(doc: PdfjsDocument, task: { destroy(): Promise<void> }, mode: number, ops?: Partial<RuleOps>) {
     this.doc = doc;
     this.task = task;
     this.mode = mode;
+    this.ops = ops;
     this.pages = doc.numPages;
   }
 
   page(index: number): Promise<RenderedPage> {
     let p = this.cache.get(index);
     if (!p) {
-      p = this.doc.getPage(index + 1).then((page) => new PdfjsRenderedPage(page, this.mode));
+      p = this.doc.getPage(index + 1).then((page) => new PdfjsRenderedPage(page, this.mode, this.ops));
       this.cache.set(index, p);
       p.catch(() => this.cache.delete(index));
     }
@@ -266,7 +294,7 @@ export function pdfjsRenderer(options: PdfjsRendererOptions = {}): PdfRenderer {
       const mod = options.pdfjs ?? ((await import("pdfjs-dist")) as unknown as PdfjsModule);
       if (options.workerSrc) mod.GlobalWorkerOptions.workerSrc = String(options.workerSrc);
       else if (!mod.GlobalWorkerOptions.workerSrc && !options.worker && typeof document !== "undefined") {
-        throw new PliError("unsupported", "pdf.js needs its worker file: pass `workerSrc` (or `worker`) to pdfjsRenderer(). See @pli.dev/pdf-react/pdfjs for how to host it.");
+        throw new PliError("unsupported", "pdf.js needs its worker file: pass `workerSrc` (or `worker`) to pdfjsRenderer(). With Vite: import workerSrc from \"@pli.dev/pdf-react/pdf-worker?worker&url\". See @pli.dev/pdf-react/pdfjs.");
       }
       return mod;
     })();
@@ -292,7 +320,7 @@ export function pdfjsRenderer(options: PdfjsRendererOptions = {}): PdfRenderer {
       const task = pdfjs.getDocument(params);
       try {
         const doc = await task.promise;
-        return new PdfjsRenderedDocument(doc, task, open.annotations ? (pdfjs.AnnotationMode?.ENABLE ?? 1) : (pdfjs.AnnotationMode?.DISABLE ?? 0));
+        return new PdfjsRenderedDocument(doc, task, open.annotations ? (pdfjs.AnnotationMode?.ENABLE ?? 1) : (pdfjs.AnnotationMode?.DISABLE ?? 0), pdfjs.OPS);
       } catch (e) {
         await task.destroy().catch(() => {});
         const name = e instanceof Error ? e.name : "";

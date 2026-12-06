@@ -12,7 +12,7 @@ The JavaScript packages are on npm under the `@pli.dev` scope. Install the engin
 npm install @pli.dev/docs @pli.dev/react                    # Documents
 npm install @pli.dev/sheets @pli.dev/sheets-react           # Sheets
 npm install @pli.dev/decks @pli.dev/decks-react             # Decks
-npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist      # PDF
+npm install @pli.dev/pdf @pli.dev/pdf-react                 # PDF
 ```
 
 With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names. The React editors need `react` and `react-dom` 18 or 19 in your app. Node 20 or later. The packages are ESM with TypeScript types.

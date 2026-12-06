@@ -13,7 +13,7 @@ import { PliPdf } from "@pli.dev/pdf-react";
 import { pdfjsRenderer } from "@pli.dev/pdf-react/pdfjs";
 import "@pli.dev/pdf-react/styles.css";
 import { makeSamplePdf, openPdf, type PdfSession } from "@pli.dev/pdf";
-import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url";
 
 const documentSession = new DocumentSession(createDoc("Smoke", [heading(1, "Hello"), paragraph("World")]));
 const sheetSession = new SheetSession(createWorkbook("Budget"));

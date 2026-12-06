@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { SIDEBAR_RAIL } from "../src/shell";
 
 const css = readFileSync(resolve(__dirname, "../src/styles.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -76,7 +77,7 @@ describe("layout rules: the sidebar is never covered or squeezed", () => {
       expect(prop(sel, "min-width"), sel).toBe("0");
       expect(prop(sel, "min-height"), sel).toBe("0");
     }
-    expect(prop(".pli-pdf-sidebar", "width")).toBe("var(--pli-pdf-sidebar-w)");
+    expect(prop(".pli-pdf-sidebar", "width")).toBe("calc(var(--pli-pdf-sidebar-w) + var(--pli-pdf-rail-w))");
     expect(prop(".pli-pdf-right", "width")).toBe("var(--pli-pdf-right-w)");
     const px = (name: string) => Number(new RegExp(`${name}\\s*:\\s*(\\d+)px`).exec(css)![1]);
     expect(px("--pli-pdf-sidebar-w")).toBeGreaterThanOrEqual(220);
@@ -106,21 +107,24 @@ describe("layout rules: the sidebar is never covered or squeezed", () => {
     expect(prop('.pli-pdf-right[data-overlay="phone"]', "top")).toBe("auto"); // a sheet from the bottom edge
   });
 
-  it("the panels scroll inside themselves: the tab strip sideways, the bodies down", () => {
-    expect(prop(".pli-pdf-tabs", "overflow-x")).toBe("auto");
+  it("the panels scroll inside themselves: the tab strip and the bodies down", () => {
+    expect(prop(".pli-pdf-tabs", "overflow-y")).toBe("auto");
+    expect(prop(".pli-pdf-tabs", "min-height")).toBe("0");
     expect(prop(".pli-pdf-sidebar-body", "overflow-y")).toBe("auto");
     expect(prop(".pli-pdf-right-body", "overflow-y")).toBe("auto");
     expect(prop(".pli-pdf-right", "overflow")).toBe("hidden");
-    expect(prop(".pli-pdf-tab", "flex")).toBe("1 0 auto"); // a tab never shrinks under its icon
+    expect(prop(".pli-pdf-tab", "flex")).toBe("none"); // a tab never shrinks under its icon
     expect(prop(".pli-pdf-sidebar-body", "min-height")).toBe("0");
     expect(prop(".pli-pdf-right-body", "min-height")).toBe("0");
   });
 
-  it("tabs turn into icons in a narrow strip with a container query on the strip, not on the sidebar (a container would trap its fixed menus)", () => {
-    const q = rules.find((r) => r.at.startsWith("@container") && r.selector === ".pli-pdf-tab span");
-    expect(q).toBeTruthy();
-    expect(q!.at).toContain("pli-tabs");
-    expect(prop(".pli-pdf-tabs", "container-type")).toBe("inline-size");
+  it("the tabs are a column of icons beside the open tab, and the sidebar is no container (one would trap its fixed menus)", () => {
+    expect(prop(".pli-pdf-sidebar", "flex-direction")).toBe("row");
+    expect(prop(".pli-pdf-tabs", "flex-direction")).toBe("column");
+    expect(prop(".pli-pdf-tabs", "width")).toBe("var(--pli-pdf-rail-w)");
+    expect(prop(".pli-pdf-tabs .pli-pdf-tab span", "display")).toBe("none");
+    // the width the resize handle allows for is the width the style sheet draws
+    expect(Number(/--pli-pdf-rail-w\s*:\s*(\d+)px/.exec(css)![1])).toBe(SIDEBAR_RAIL);
     expect(rulesFor(".pli-pdf-sidebar").some((r) => /container-type/.test(r.body))).toBe(false);
     expect(rulesFor(".pli-pdf-right").some((r) => /container-type|transform|filter|contain\s*:/.test(r.body))).toBe(false);
   });

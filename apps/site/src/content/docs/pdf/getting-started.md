@@ -3,13 +3,13 @@ title: Get started
 description: Install Pli.PDF, open a PDF, change it and save it, show it in a React app with pdf.js running offline, and use the engine from Node and native apps.
 ---
 
-Install the engine and the React editor, and pdf.js to draw the pages:
+Install the engine and the React editor. There is no separate PDF library to add:
 
 ```sh
-npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist
+npm install @pli.dev/pdf @pli.dev/pdf-react
 ```
 
-With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names. The editor needs `react` and `react-dom` 18 or 19 in your app. Its stylesheet already includes the shared toolbar and menu styles from `@pli.dev/react`. `pdfjs-dist` (version 6.2.108 or later) is an optional peer dependency: you need it to show PDF pages, and can leave it out in code that only uses the engine. The engine, `@pli.dev/pdf`, has no peer dependencies and runs in Node 20 or later and in browsers. Both Pli packages are ESM and ship their own TypeScript types; [Releases and versioning](/platform/contributing/releases/) has the rest. Code on this page that imports `PliError` from `@pli.dev/core` needs `npm install @pli.dev/core` too.
+With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names. The editor needs `react` and `react-dom` 18 or 19 in your app. Its stylesheet already includes the shared toolbar and menu styles from `@pli.dev/react`. pdf.js, which draws the pages, is installed with `@pli.dev/pdf-react`, so there is no `pdfjs-dist` to add (before version 1.5.0 you installed it yourself). Code that only uses the engine installs `@pli.dev/pdf` alone. The engine, `@pli.dev/pdf`, has no peer dependencies and runs in Node 20 or later and in browsers. Both Pli packages are ESM and ship their own TypeScript types; [Releases and versioning](/platform/contributing/releases/) has the rest. Code on this page that imports `PliError` from `@pli.dev/core` needs `npm install @pli.dev/core` too.
 
 ## Open, change, save
 
@@ -68,13 +68,14 @@ import { useEffect, useMemo, useState } from "react";
 import { openPdf, type PdfSession } from "@pli.dev/pdf";
 import { PdfEditor } from "@pli.dev/pdf-react";
 import { pdfjsRenderer } from "@pli.dev/pdf-react/pdfjs";
+import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url"; // Vite; other bundlers: see below
 import "@pli.dev/pdf-react/styles.css";
 
 export function Editor({ url }: { url: string }) {
   const renderer = useMemo(
     () =>
       pdfjsRenderer({
-        workerSrc: new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString(),
+        workerSrc,
         cMapUrl: "/pdfjs/cmaps/",
         standardFontDataUrl: "/pdfjs/standard_fonts/",
         wasmUrl: "/pdfjs/wasm/",
@@ -118,7 +119,7 @@ import { PliPdf } from "@pli.dev/pdf-react";
 
 ### Hosting the pdf.js files
 
-pdf.js (`pdfjs-dist`) is an optional peer dependency. It loads the first time a file opens, so a page that never shows a PDF does not download it. Install it next to your app with `npm install pdfjs-dist` (the install line at the top of this page has it). Pli never fetches anything from a CDN, so you host the files pdf.js needs:
+pdf.js (`pdfjs-dist`) comes with `@pli.dev/pdf-react`. It loads the first time a file opens, so a page that never shows a PDF does not download it. Pli never fetches anything from a CDN, so you serve the files pdf.js needs from your own site:
 
 | Option | What it is | Where it is in `pdfjs-dist` |
 |---|---|---|
@@ -127,9 +128,9 @@ pdf.js (`pdfjs-dist`) is an optional peer dependency. It loads the first time a 
 | `standardFontDataUrl` | Fonts for files that name Helvetica, Times or Courier without embedding them | `standard_fonts/`, a folder |
 | `wasmUrl` | Decoders for JPEG 2000, JBIG2 and colour profiles | `wasm/`, a folder |
 
-Without `workerSrc` (or a `worker` of your own), a browser cannot start the worker, and opening a file fails with a message that says so. The folder options end with a slash, and the folders must be served as plain static files. Copy the folders into your public directory when you build, for example `cp -r node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm} public/pdfjs/`.
+Without `workerSrc` (or a `worker` of your own), a browser cannot start the worker, and opening a file fails with a message that says so. The folder options end with a slash, and the folders must be served as plain static files. Copy the folders into your public directory when you build, for example `cp -r node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm} public/pdfjs/`. npm and Yarn classic put the package there for you; with pnpm, add `pdfjs-dist` to your app (the same version Pli installed) so the folders are where you can copy them.
 
-With Vite, `import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url"` gives the address of the file the build copies, and `new URL(..., import.meta.url)` does the same in webpack 5 and Rollup. If you leave out `cMapUrl`, `standardFontDataUrl` or `wasmUrl`, only files that need them are affected. Most Western documents with embedded fonts draw without any of the three. Sizes are on [Viewing](/pdf/viewing/#size-and-offline).
+**The worker.** With Vite, `import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url"` builds the worker and gives its address, with nothing to install or copy. In webpack 5 and Rollup, `new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString()` copies the file (with pnpm, add `pdfjs-dist` to your app for this). An app that already imports the worker from `pdfjs-dist` keeps working, as long as its `pdfjs-dist` is the same version Pli uses. If you leave out `cMapUrl`, `standardFontDataUrl` or `wasmUrl`, only files that need them are affected. Most Western documents with embedded fonts draw without any of the three. Sizes are on [Viewing](/pdf/viewing/#size-and-offline).
 
 ## Without a screen
 

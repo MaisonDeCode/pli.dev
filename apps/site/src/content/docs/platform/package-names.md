@@ -16,7 +16,7 @@ There are nine packages. They are all at the same version, and a new release cha
 | Documents: the editor and the engine | `npm install @pli.dev/docs @pli.dev/react` |
 | Sheets: the editor and the engine | `npm install @pli.dev/sheets @pli.dev/sheets-react` |
 | Decks: the editor and the engine | `npm install @pli.dev/decks @pli.dev/decks-react` |
-| PDF: the editor and the engine, with the pdf.js that draws the pages | `npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist` |
+| PDF: the editor and the engine (pdf.js, which draws the pages, comes with it) | `npm install @pli.dev/pdf @pli.dev/pdf-react` |
 | An engine on its own, with no screen | The engine package only: `@pli.dev/docs`, `@pli.dev/sheets`, `@pli.dev/decks` or `@pli.dev/pdf` |
 
 With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names.
@@ -44,7 +44,7 @@ The engines have no peer dependencies. Their only runtime dependencies are each 
 | `@pli.dev/decks-react` | The slide editor, and `@pli.dev/decks-react/styles.css`. |
 | `@pli.dev/pdf-react` | The PDF viewer and editor, with `@pli.dev/pdf-react/styles.css`, `@pli.dev/pdf-react/pdfjs` (the pdf.js renderer) and `@pli.dev/pdf-react/testing` (a fake renderer for your tests). |
 
-The React packages need `react` and `react-dom`, version 18 or 19, in your app. `@pli.dev/pdf-react` also uses `pdfjs-dist` (version 6.2.108 or later) to draw pages. It is an optional peer dependency, so install it when your app shows PDFs.
+The React packages need `react` and `react-dom`, version 18 or 19, in your app. `@pli.dev/pdf-react` draws pages with pdf.js (`pdfjs-dist`), which it installs itself: there is nothing extra to add (before version 1.5.0 it was an optional peer dependency).
 
 Each React package ships a `styles.css`. The one for the spreadsheet, slide and PDF editors already contains the shared toolbar, menus and colour pickers from `@pli.dev/react`, so import only the stylesheet of the editor you use.
 

@@ -137,6 +137,11 @@ describe("hosting", () => {
     expect(q("#pli-pdf-tab-outline").getAttribute("aria-selected")).toBe("true");
     await key(q("[role=tablist]"), "ArrowRight");
     expect(q("#pli-pdf-tab-thumbnails").getAttribute("aria-selected")).toBe("true");
+    // the strip runs down the side, so Down and Up move along it too
+    await key(q("[role=tablist]"), "ArrowDown");
+    expect(q("#pli-pdf-tab-outline").getAttribute("aria-selected")).toBe("true");
+    await key(q("[role=tablist]"), "ArrowUp");
+    expect(q("#pli-pdf-tab-thumbnails").getAttribute("aria-selected")).toBe("true");
   });
 
   it("opens and closes the sidebar from the toolbar", async () => {

@@ -10,7 +10,7 @@ The code on this page imports from `@pli.dev/core`. Install it next to your edit
 :::
 
 
-Install it with `npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist` (it needs `react` and `react-dom` in your app). The playground has a demo in `apps/playground/src/pdf` (see [Try it](#try-it)).
+Install it with `npm install @pli.dev/pdf @pli.dev/pdf-react` (it needs `react` and `react-dom` in your app). The playground has a demo in `apps/playground/src/pdf` (see [Try it](#try-it)).
 
 ```tsx
 import { useEffect, useMemo, useState } from "react";
@@ -57,7 +57,7 @@ The editor fills its parent, so give the parent a height. [Get started](/pdf/get
 - **Tools row** under the menu bar: the annotation tools in one row, and the **Edit text and pictures** tool. There is no toolbar above it. Every command the toolbar used to have (Undo and Redo, Print, the sidebar, zoom, fit, layout, turn the view, go to a page, find, full screen, the properties panel, the Form menu, Save) is in the menu bar with its key, and the page and the zoom are in the status bar. `topToolbar` brings the toolbar back.
 - **Status bar**: a slim pill at the bottom of the pages. It shows the page the reader is on (**1 / 12**; click it and type a page, Enter goes there, Esc gives up), zoom out, the zoom (**109%**, a list of 10% to 800%, **Fit width**, **Fit page**, **Actual size**), zoom in, and the **Properties** button (with a dot while a panel is waiting). `statusBar={false}` leaves it out.
 - **Text bar** under the ribbon, there whenever the file can be edited, so that picking text never pushes the page down. For a text box it has font, size, bold, italic, underline, strikethrough, text colour, fill, alignment and border. For a line of text picked with the Edit tool it has font, size, the same four formats, colour, **Shrink to fit**, what a save would warn about and **Keep original**. For a picture picked with the Edit tool it has **Replace picture…**, **Delete picture**, how a new picture fits and **Keep original**. With nothing picked its format buttons are greyed.
-- **Sidebar** on the left: Thumbnails, Outline (bookmarks), Comments, Annotations and Edits (the text and picture changes waiting for the save). The thumbnails and the **Organise pages** view are the [page tools](/pdf/pages/#in-the-viewer). It can be folded away and dragged wider or narrower. See [Layout and panels](#layout-and-panels).
+- **Sidebar** on the left, with a strip of icons down its edge for its tabs: Thumbnails, Outline (bookmarks), Comments, Annotations, Edits (the text and picture changes waiting for the save) and, with version storage, History. The thumbnails and the **Organise pages** view are the [page tools](/pdf/pages/#in-the-viewer). It can be folded away and dragged wider or narrower. See [Layout and panels](#layout-and-panels).
 - **Pages** in the middle, with the text selectable and annotations and form fields drawn on top.
 - **Properties panel** on the right for what is selected: colour, line, fill, order, comment, and Align and Distribute when several are selected. While **Prepare form** is on, it shows the properties of the selected form field instead. While the Edit tool is on, it shows the choices for the picture and *Shrink to fit* for text. (The font, size, style and alignment of text are in the text bar.) You open it when you want it. See [Layout and panels](#layout-and-panels).
 - **A form bar** above the pages when the file has form fields.
@@ -80,7 +80,7 @@ What you need while editing is also on the page or just above it:
 - It remembers your choice. The choice is kept for the document while the editor is open (also if the editor is shown again), and in the browser for the next document.
 - A read-only editor has no panel and no button.
 
-The sidebar folds away with the Sidebar button or Alt+Shift+S, and comes back the way it was (its tab and its width). Drag its right edge to change the width (from 200 to 400 pixels, and never more than 40% of the editor), or focus the edge and use Left and Right (16 pixels, or 64 with Shift), Home and End. A double click puts it back to the usual 240 pixels. The tabs show as icons when the sidebar is narrow (their names are in the tooltips), and a row of many tabs scrolls sideways. The tab content scrolls by itself.
+The sidebar folds away with the Sidebar button or Alt+Shift+S, and comes back the way it was (its tab and its width). Drag its right edge to change the width of the open tab (from 200 to 400 pixels; with the strip of icons, 44 pixels, the sidebar is never more than 40% of the editor unless the editor is too narrow for 200), or focus the edge and use Left and Right (16 pixels, or 64 with Shift), Home and End. A double click puts it back to the usual 240 pixels. The tabs are icons in a strip down the left edge (their names are in the tooltips). Up and Down move along the strip, and a strip with more tabs than fit scrolls. The tab content scrolls by itself.
 
 Narrow editors. The layout follows the width of the editor itself, not the window, so it also holds when you put the editor in a small box on a big screen.
 

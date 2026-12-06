@@ -27,7 +27,7 @@ That is years of work, and real files are often malformed in odd ways. The pdf.j
 
 pdf.js is also the oracle in Pli's tests: files the engine saves are drawn with it and compared with what was expected.
 
-**Licence.** pdf.js is Apache-2.0, the same as Pli, and you install it yourself as the `pdfjs-dist` package. The package also holds a few files with their own licences: a JPEG 2000 and a JBIG2 decoder under BSD terms, the Liberation fonts under the SIL Open Font Licence, and a colour management module under MIT. Each has its licence file next to it. All of them allow shipping in a product. Keep each licence file with what you ship, and mention them in your own notices.
+**Licence.** pdf.js is Apache-2.0, the same as Pli, and it is installed with `@pli.dev/pdf-react` as the `pdfjs-dist` package. The package also holds a few files with their own licences: a JPEG 2000 and a JBIG2 decoder under BSD terms, the Liberation fonts under the SIL Open Font Licence, and a colour management module under MIT. Each has its licence file next to it. All of them allow shipping in a product. Keep each licence file with what you ship, and mention them in your own notices.
 
 ### Size and offline
 
@@ -170,6 +170,8 @@ The editing kits do this for their own layers. If you draw something of your own
 - Pages are drawn two at a time, the ones in view first, then the ones next to them. A page that scrolls away before it was drawn is cancelled (the renderer is told with an `AbortSignal`).
 - A canvas never has more than 16 million pixels. At a high zoom on a large page the picture is drawn at a lower resolution than the screen's, rather than running out of memory.
 - The device's pixel ratio is respected, so text is sharp on high density screens.
+- Table borders are drawn solid. Many programs (macOS Quartz, Word, Excel) make them from thin filled rectangles, which pdf.js on its own smooths into grey lines with small gaps where two of them meet. `pdfjsRenderer` paints a filled rectangle up to 1.25 pt thick, and at least three times as long as it is thick, on whole screen pixels. Paint order, colour and clipping stay as in the file. Strokes, text, pictures, other shapes, and rectangles inside transparency groups are drawn as pdf.js draws them. Thumbnails and pages exported as pictures are drawn the same way.
+- Handwriting and signatures drawn as shapes come out solid. Each shape in a PDF says how to fill the places where it crosses itself, and pdf.js on its own can carry one shape's setting over to the next when the first one is off the page, which leaves holes at the ends and loops of pen strokes. `pdfjsRenderer` fills each shape the way the file says.
 - Pages nobody is looking at are freed. The viewer keeps up to 24 pages that are out of view and tells the renderer to release the rest. A source file that leaves the document (after you delete its last page) is closed.
 - Thumbnail pictures are drawn small and kept, and they queue after the pages in view. [What was done to a page](#thumbnails) is drawn over its picture, not into it.
 
