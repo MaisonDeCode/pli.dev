@@ -157,21 +157,75 @@ describe("Ctrl+click on a cell that is already selected", () => {
     expect(s.cell("Sheet1", "A1")?.v).toBeUndefined();
   });
 
-  it("still adds a range by dragging from a cell that is selected, and a plain click still selects just the one", () => {
+  it("takes out everything a drag covers when it starts on a cell that is selected, and a plain click still selects just the one", () => {
     mount({ A1: 1, A2: 2, A3: 3, C1: 4 });
     click(1, 1);
     key("ArrowDown", { shiftKey: true });
     key("ArrowDown", { shiftKey: true });
-    // the press is on A2, which is selected, but it is a drag: nothing is taken out
+    // the press is on A2, which is selected, and the drag runs on to C2: what it covers of the selection (A2) comes out
     pointer("pointerdown", cellXY(2, 1), ctrl);
     pointer("pointermove", cellXY(2, 3), ctrl);
     pointer("pointerup", cellXY(2, 3), ctrl);
-    expect(nameBox()).toBe("A2:C2");
     expect(ranges()).toBe(2);
-    expect(said()).not.toContain("removed");
+    expect(said()).toContain("A2:C2 removed from the selection");
+    expect(stats()).toBe("Sum: 4Average: 2Count: 2");
     click(2, 2);
     expect(ranges()).toBe(1);
     expect(nameBox()).toBe("B2");
+  });
+
+  it("takes a block out of a bigger selection by dragging over it with Ctrl or Cmd", () => {
+    mount({ A1: 1, B1: 2, C1: 3, A2: 4, B2: 5, C2: 6, A3: 7, B3: 8, C3: 9, A4: 10, B4: 11, C4: 12 });
+    click(1, 1);
+    pointer("pointerdown", cellXY(1, 1));
+    pointer("pointermove", cellXY(4, 3));
+    pointer("pointerup", cellXY(4, 3));
+    expect(stats()).toBe("Sum: 78Average: 6.5Count: 12");
+    for (const mod of [ctrl, cmd]) {
+      // from B2 to C3
+      pointer("pointerdown", cellXY(2, 2), mod);
+      pointer("pointermove", cellXY(3, 3), mod);
+      pointer("pointerup", cellXY(3, 3), mod);
+      expect(said()).toContain("B2:C3 removed from the selection");
+      expect(stats()).toBe("Sum: 50Average: 6.25Count: 8");
+      // put it back with a plain drag started outside the hole, to run the loop again from the same place
+      click(1, 1);
+      pointer("pointerdown", cellXY(1, 1));
+      pointer("pointermove", cellXY(4, 3));
+      pointer("pointerup", cellXY(4, 3));
+    }
+  });
+
+  it("takes rows and columns out by dragging across their headings", () => {
+    mount({ A1: 1, B1: 2, C1: 3, A2: 4, B2: 5, C2: 6, A3: 7, B3: 8, C3: 9, A4: 10, B4: 11, C4: 12 });
+    pointer("pointerdown", rowHeaderXY(1));
+    pointer("pointermove", rowHeaderXY(4));
+    pointer("pointerup", rowHeaderXY(4));
+    expect(stats()).toBe("Sum: 78Average: 6.5Count: 12");
+    pointer("pointerdown", rowHeaderXY(2), ctrl);
+    pointer("pointermove", rowHeaderXY(3), ctrl);
+    pointer("pointerup", rowHeaderXY(3), ctrl);
+    expect(said()).toContain("Rows 2 to 3 removed from the selection");
+    expect(stats()).toBe("Sum: 39Average: 6.5Count: 6");
+    pointer("pointerdown", colHeaderXY(1));
+    pointer("pointermove", colHeaderXY(3));
+    pointer("pointerup", colHeaderXY(3));
+    pointer("pointerdown", colHeaderXY(2), cmd);
+    pointer("pointermove", colHeaderXY(3), cmd);
+    pointer("pointerup", colHeaderXY(3), cmd);
+    expect(said()).toContain("Columns B to C removed from the selection");
+    expect(stats()).toBe("Sum: 22Average: 5.5Count: 4");
+  });
+
+  it("keeps the last cell when a drag would take out everything", () => {
+    mount({ A1: 1, A2: 2 });
+    click(1, 1);
+    key("ArrowDown", { shiftKey: true });
+    pointer("pointerdown", cellXY(1, 1), ctrl);
+    pointer("pointermove", cellXY(2, 1), ctrl);
+    pointer("pointerup", cellXY(2, 1), ctrl);
+    expect(said()).toContain("stays selected");
+    expect(nameBox()).toBe("A1:A2");
   });
 
   it("adds a cell that is not selected as it always did, then takes it out on the next click", () => {
@@ -278,5 +332,67 @@ describe("a cell taken out of whole rows or columns", () => {
     press(rowHeaderXY(2));
     click(2, 2, ctrl);
     expect(stats()).toBe("Sum: 4Average: 2Count: 2");
+  });
+});
+
+describe("Ctrl or Cmd on a header that a block of cells runs through", () => {
+  const drag = (from: { clientX: number; clientY: number }, to: { clientX: number; clientY: number }, extra: MouseEventInit = {}) => {
+    pointer("pointerdown", from, extra);
+    pointer("pointermove", to, extra);
+    pointer("pointerup", to, extra);
+  };
+  const block = () => drag(cellXY(19, 7), cellXY(35, 1));
+
+  it("takes that row out of the block", () => {
+    mount();
+    block();
+    expect(nameBox()).toBe("A19:G35");
+    press(rowHeaderXY(19), cmd);
+    expect(nameBox()).toBe("A20:G35");
+    expect(ranges()).toBe(1);
+    expect(said()).toBe("Row 19 removed from the selection.");
+  });
+
+  it("takes out the rows dragged over on the headers", () => {
+    mount();
+    block();
+    drag(rowHeaderXY(19), rowHeaderXY(21), cmd);
+    expect(nameBox()).toBe("A22:G35");
+    expect(said()).toBe("Rows 19 to 21 removed from the selection.");
+  });
+
+  it("takes out the first row when its cells are dragged over", () => {
+    mount();
+    block();
+    drag(cellXY(19, 1), cellXY(19, 7), cmd);
+    expect(nameBox()).toBe("A20:G35");
+    expect(ranges()).toBe(1);
+  });
+
+  it("takes that column out of the block", () => {
+    mount();
+    drag(cellXY(1, 1), cellXY(5, 4));
+    press(colHeaderXY(1), ctrl);
+    expect(nameBox()).toBe("B1:D5");
+    expect(said()).toBe("Column A removed from the selection.");
+  });
+
+  it("still adds a row to a single cell or a single row of cells", () => {
+    mount();
+    press(cellXY(3, 2));
+    press(rowHeaderXY(3), cmd);
+    expect(ranges()).toBe(2);
+    press(cellXY(5, 1));
+    drag(cellXY(5, 1), cellXY(5, 3));
+    press(rowHeaderXY(5), cmd);
+    expect(ranges()).toBe(2);
+  });
+
+  it("still adds a row that crosses selected columns", () => {
+    mount();
+    drag(colHeaderXY(2), colHeaderXY(3));
+    press(rowHeaderXY(4), cmd);
+    expect(ranges()).toBe(2);
+    expect(said()).not.toContain("removed");
   });
 });

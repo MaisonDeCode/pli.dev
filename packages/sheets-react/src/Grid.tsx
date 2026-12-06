@@ -1295,6 +1295,16 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
 
   /** What a Ctrl (Cmd) press on something already selected will take out of the selection when it is let go without a drag. */
   const toggleOf = (area: Bounds, label: string): { toggle?: Toggle } => (selectionCovers(selection, area) ? { toggle: { area, label, before: selection } } : {});
+  // A row or column header is also lit when a block of cells runs through it, so Ctrl (Cmd) on it takes that row or column out of the block.
+  // One row or column of cells is not a block, and neither is a run of whole columns or rows crossing it: there the header adds.
+  const headerToggleOf = (axis: "row" | "col", index: number): { toggle?: Toggle } => {
+    const area = selectionBounds(axis === "row" ? wholeRows(index, index) : wholeColumns(index, index));
+    const label = axis === "row" ? `Row ${index}` : `Column ${colName(index)}`;
+    const inBlock = selectionRanges(selection).some((r) =>
+      axis === "row" ? !spansColumns(r) && r.r1 < r.r2 && index >= r.r1 && index <= r.r2 : !spansRows(r) && r.c1 < r.c2 && index >= r.c1 && index <= r.c2,
+    );
+    return inBlock ? { toggle: { area, label, before: selection } } : toggleOf(area, label);
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.target !== scroller.current) return;
@@ -1536,7 +1546,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
         return;
       }
       const from = e.shiftKey ? selection.anchor.col : hit.col;
-      drag.current = { kind: "cols", from, ...(more ? { more } : {}), ...(more ? toggleOf(selectionBounds(wholeColumns(hit.col, hit.col)), `Column ${colName(hit.col)}`) : {}) };
+      drag.current = { kind: "cols", from, ...(more ? { more } : {}), ...(more ? headerToggleOf("col", hit.col) : {}) };
       const next = wholeColumns(from, hit.col, e.shiftKey ? selection.anchor.row : 1, hiding);
       onSelect(more ? { ...next, more } : next);
       return;
@@ -1548,7 +1558,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
         return;
       }
       const from = e.shiftKey ? selection.anchor.row : hit.row;
-      drag.current = { kind: "rows", from, ...(more ? { more } : {}), ...(more ? toggleOf(selectionBounds(wholeRows(hit.row, hit.row)), `Row ${hit.row}`) : {}) };
+      drag.current = { kind: "rows", from, ...(more ? { more } : {}), ...(more ? headerToggleOf("row", hit.row) : {}) };
       const next = wholeRows(from, hit.row, e.shiftKey ? selection.anchor.col : 1, hiding);
       onSelect(more ? { ...next, more } : next);
       return;
@@ -1831,15 +1841,23 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     }
     if (!d) return;
     if ((d.kind === "select" || d.kind === "cols" || d.kind === "rows") && d.toggle) {
-      // Ctrl (Cmd) + click on something that is already selected takes it out again; dragging from it adds a range as ever.
+      // Ctrl (Cmd) + click on something that is already selected takes it out again, and Ctrl (Cmd) + drag from it takes out everything
+      // the drag covered (as Excel does); what was around stays selected.
       const { area, label, before } = d.toggle;
       const b = selectionBounds(selection);
-      if (e.type !== "pointercancel" && b.r1 === area.r1 && b.r2 === area.r2 && b.c1 === area.c1 && b.c2 === area.c2) {
-        const next = removeFromSelection(before, area);
-        onSelect(next);
-        sinkRef.current?.focus({ preventScroll: true });
-        announce(next === before ? `${label} stays selected, a selection keeps one cell.` : `${label} removed from the selection.`);
-      }
+      if (e.type === "pointercancel") return;
+      const clicked = b.r1 === area.r1 && b.r2 === area.r2 && b.c1 === area.c1 && b.c2 === area.c2;
+      const name = clicked
+        ? label
+        : d.kind === "rows"
+          ? `Rows ${b.r1} to ${b.r2}`
+          : d.kind === "cols"
+            ? `Columns ${colName(b.c1)} to ${colName(b.c2)}`
+            : rangeAddress(b);
+      const next = removeFromSelection(before, b);
+      onSelect(next);
+      sinkRef.current?.focus({ preventScroll: true });
+      announce(next === before ? `${name} stays selected, a selection keeps one cell.` : `${name} removed from the selection.`);
       return;
     }
     if (d.kind === "pbreak" || d.kind === "parea") {
