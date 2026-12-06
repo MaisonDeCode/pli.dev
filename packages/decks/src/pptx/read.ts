@@ -1,3 +1,4 @@
+import { parseVideoUrl, safePosterUrl } from "../video";
 import { Inflate, strFromU8, unzipSync, type UnzipFileInfo } from "fflate";
 import { PliError, child, childrenNamed, elements, encodeBase64, parseXml, textOf, type XmlElement } from "@pli.dev/core";
 import { LIGHT_THEME, STOCK_PROMPT, buildMaster, newId } from "../build";
@@ -24,6 +25,7 @@ import type {
   GradientStop,
   GroupElement,
   ImageElement,
+  VideoElement,
   Layout,
   LayoutKind,
   LevelStyle,
@@ -1207,7 +1209,71 @@ function parseSp(sp: XmlElement, ctx: Ctx, owner: Owner): ShapeElement {
   return el;
 }
 
-function parsePic(pic: XmlElement, ctx: Ctx, fallbackFrame?: Frame): ImageElement | undefined {
+/** The web address an online or linked video points at, from `a:videoFile` or the `p14:media` link next to it. */
+function videoTarget(nvPr: XmlElement, ctx: Ctx): { target: string } | { embedded: true } | undefined {
+  const file = child(nvPr, "videoFile");
+  if (!file) return undefined;
+  const ids = [prefixedAttr(file, "link"), prefixedAttr(findDesc(nvPr, "media"), "link"), prefixedAttr(findDesc(nvPr, "media"), "embed")];
+  for (const rid of ids) {
+    const rel = rid ? ctx.rels.get(rid) : undefined;
+    if (rel?.external && /^https?:/i.test(rel.target)) return { target: rel.target };
+  }
+  return { embedded: true };
+}
+
+/**
+ * A video PowerPoint keeps as a link (an online video, or a file on the web): the picture it shows becomes the poster and
+ * the link becomes a video element. Links to anything but YouTube, Vimeo and video files keep the still picture, with a link.
+ */
+function parseVideoPic(pic: XmlElement, ctx: Ctx, fallbackFrame?: Frame): VideoElement | ImageElement | undefined {
+  const nv = elements(pic)[0];
+  const cNvPr = child(nv, "cNvPr");
+  const nvPr = child(nv, "nvPr");
+  const found = nvPr ? videoTarget(nvPr, ctx) : undefined;
+  if (!found) return undefined;
+  const blip = child(child(pic, "blipFill"), "blip");
+  const embed = prefixedAttr(blip, "embed");
+  const spPr = child(pic, "spPr");
+  const frame = readFrame(child(spPr, "xfrm"));
+  const where = frame.x !== undefined || !fallbackFrame ? frame : fallbackFrame;
+  const props = commonProps(cNvPr);
+  const title = cNvPr?.attrs.title ? cNvPr.attrs.title.slice(0, 300) : undefined;
+  if ("embedded" in found) {
+    // a video stored inside the file (or linked on the person's own disk): nothing the browser could play
+    ctx.warn("a video stored in the file or on the author's computer was not imported; the still picture was kept");
+    return undefined;
+  }
+  const parsed = parseVideoUrl(found.target);
+  const poster = embed ? safePosterUrl(imageUri(ctx, embed)) : undefined;
+  if (!parsed) {
+    let host = "another site";
+    try {
+      host = new URL(found.target).hostname;
+    } catch {
+      /* keep the generic name */
+    }
+    ctx.warn(`a video from ${host.slice(0, 60)} can't be played here (only YouTube, Vimeo and video files can); the still picture was kept with a link to it`);
+    const src = poster ?? imageUri(ctx, embed);
+    if (!src) return undefined;
+    return { type: "image", id: newId("e_"), src, ...props, link: found.target.slice(0, 2000), ...where };
+  }
+  const el: VideoElement = { type: "video", id: newId("e_"), provider: parsed.provider, url: parsed.url, ...props, ...where };
+  if (poster) el.poster = poster;
+  if (parsed.start) el.start = parsed.start;
+  if (title && !el.alt) el.alt = title;
+  const ln = child(spPr, "ln");
+  if (ln) {
+    const line = lineOf(ln, ctx);
+    if (line !== undefined) el.line = line;
+  }
+  const shadow = shadowOf(child(child(spPr, "effectLst"), "outerShdw"), ctx);
+  if (shadow) el.shadow = shadow;
+  return el;
+}
+
+function parsePic(pic: XmlElement, ctx: Ctx, fallbackFrame?: Frame): ImageElement | VideoElement | undefined {
+  const video = parseVideoPic(pic, ctx, fallbackFrame);
+  if (video) return video;
   const nv = elements(pic)[0];
   const cNvPr = child(nv, "cNvPr");
   const nvPr = child(nv, "nvPr");
@@ -1215,7 +1281,7 @@ function parsePic(pic: XmlElement, ctx: Ctx, fallbackFrame?: Frame): ImageElemen
   const blip = child(blipFill, "blip");
   // The svg is the better picture, but every viewer draws the PNG that comes with it.
   const src = imageUri(ctx, prefixedAttr(blip, "embed") ?? prefixedAttr(findDesc(blip, "svgBlip"), "embed") ?? prefixedAttr(blip, "link"));
-  if (nvPr && (child(nvPr, "videoFile") || child(nvPr, "audioFile") || findDesc(nvPr, "media"))) ctx.warn("audio/video was not imported; the still picture was kept");
+  if (nvPr && (child(nvPr, "audioFile") || child(nvPr, "wavAudioFile") || (child(nvPr, "videoFile") ? false : findDesc(nvPr, "media")))) ctx.warn("audio was not imported; the still picture was kept");
   if (!src) return undefined;
   const spPr = child(pic, "spPr");
   const frame = readFrame(child(spPr, "xfrm"));
@@ -2135,7 +2201,9 @@ function readSlideTiming(timing: XmlElement, els: Element[], size: SlideSize, wa
     if (spid !== undefined && !targets.has(spid)) targets.set(spid, { id: e.id, name: e.name, paragraphs: e.type === "shape" && e.text ? Math.max(1, e.text.paragraphs.length) : 1 });
     if (e.type === "group") inside(e.children);
   }
-  return readTiming(timing, { targets, nested, size, warn });
+  const videos = new Set<string>();
+  for (const e of els) if (e.type === "video") videos.add(SHAPE_IDS.get(e) ?? "");
+  return readTiming(timing, { targets, nested, size, warn, videos });
 }
 
 function readRelId(el: XmlElement): string | undefined {

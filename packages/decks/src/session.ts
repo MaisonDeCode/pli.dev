@@ -12,6 +12,7 @@ import type {
   Fill,
   GroupElement,
   ImageElement,
+  VideoElement,
   Layout,
   LayoutKind,
   LevelStyle,
@@ -35,6 +36,7 @@ import { normalizeOps } from "./normalize";
 import { mapDeckSelection } from "./sync";
 import { CommentCommands, stripCommentMarks } from "./comments";
 import { animationProblem, makeAnimation, pruneAnimations, remapAnimations, type AnimationInput } from "./animation";
+import { parseVideoUrl, safePosterUrl, type ParseVideoOptions } from "./video";
 import { matchPlaceholder, placeholderFamily, resolveSlide, resolveTemplate, type ResolvedElement, type Scene, type SceneContext } from "./resolve";
 import { applyMarks, applyMarksAll, ordered, paragraphText, paragraphsFromText, setParagraphProps, type MarksPatch, type TextRange } from "./text";
 
@@ -628,6 +630,53 @@ export class DeckSession {
     const el: ImageElement = { type: "image", id: newId("e_"), src, x: at?.x ?? (width - w) / 2, y: at?.y ?? (height - h) / 2, w, h, ...extra };
     this.insertElements(owner, [el]);
     return el;
+  }
+
+  /**
+   * Adds a video from a link: a YouTube or Vimeo address (watch, share or embed form) or a link to a video file. The link is
+   * checked and kept in its plain form; a link that isn't one of those throws a `PliError` (`invalid_operation`) that says why.
+   * It is 16:9 and centred unless `box` says otherwise. `props.poster` is the picture to show before it plays (see `fetchVideoPoster`).
+   */
+  addVideo(owner: string, link: string, box: Partial<Box> = {}, props: Partial<VideoElement> = {}, options: ParseVideoOptions = {}): VideoElement {
+    const parsed = parseVideoUrl(link, options);
+    if (!parsed) throw new PliError("invalid_operation", "That is not a link to a YouTube or Vimeo video or to a video file");
+    const poster = props.poster === undefined ? undefined : safePosterUrl(props.poster);
+    const { width, height } = this.deck.size;
+    const w = box.w ?? Math.min(width * 0.6, (height * 0.8 * 16) / 9);
+    const h = box.h ?? (w * 9) / 16;
+    const el: VideoElement = {
+      ...props,
+      type: "video",
+      id: newId("e_"),
+      provider: parsed.provider,
+      url: parsed.url,
+      ...(poster ? { poster } : {}),
+      ...(parsed.start && props.start === undefined ? { start: parsed.start } : {}),
+      x: box.x ?? (width - w) / 2,
+      y: box.y ?? (height - h) / 2,
+      w,
+      h,
+    };
+    if (!poster) delete el.poster;
+    this.insertElements(owner, [el]);
+    return el;
+  }
+
+  /** Changes a video: its link (checked like `addVideo`'s), poster, start time or any element field. One undoable step. */
+  updateVideo(owner: string, id: string, change: Partial<Omit<VideoElement, "type" | "id">>, options: ParseVideoOptions = {}): void {
+    let next: { provider: VideoElement["provider"]; url: string } | undefined;
+    if (change.url !== undefined || change.provider !== undefined) {
+      const parsed = parseVideoUrl(change.url ?? "", options);
+      if (!parsed) throw new PliError("invalid_operation", "That is not a link to a YouTube or Vimeo video or to a video file");
+      next = { provider: parsed.provider, url: parsed.url };
+    }
+    this.updateElement(owner, id, (e) => {
+      if (e.type !== "video") throw new PliError("invalid_operation", "Not a video");
+      const out: Record<string, unknown> = { ...e, ...change, ...next };
+      if (change.poster !== undefined && !safePosterUrl(change.poster)) delete out.poster;
+      for (const [k, v] of Object.entries(change)) if (v === undefined) delete out[k];
+      return out as unknown as VideoElement;
+    });
   }
 
   addTable(owner: string, rows: number, cols: number, box: Partial<Box> = {}): TableElement {

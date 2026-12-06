@@ -112,4 +112,36 @@ A cell's `fmt` is an Excel number format code, and `TEXT` uses the same codes:
 
 Rounding is half away from zero on the number's 15 significant digits, so 1.005 shows as `1.01` with `0.00`. `session.display(sheet, "B2")` gives `{ text, color? }` for a cell as it should be drawn. A fraction shows the whole number and a fraction of it (`2.75` as `# ?/4` is `2 3/4`); the numerator is padded on the left and the denominator on the right as its placeholders say (`?` with spaces, `0` with zeros), and a number with no fraction part shows spaces where the fraction would be. `session.display` and `formatValue` give a `fill: { at, char }` when the format has a `*`: the `text` has one copy of the character at `at` (as Excel's `TEXT` gives), and the grid draws the repeats to fill the cell's width. Printing, copied HTML and CSV show the one copy.
 
+### Dates and times
+
+Date and time codes ignore case, so `YYYY-MM-DD` and `yyyy-mm-dd` show the same thing, and the code is kept as it was typed. `m` is the month unless it sits next to an hour (`h:mm`) or a second (`mm:ss`), where it is the minute. Changing the code changes only how the cell reads; the number under it is the same date.
+
+| Code | Shows 15 March 2023, 6 pm |
+|---|---|
+| `yyyy-mm-dd` | 2023-03-15 |
+| `mm/dd/yyyy`, `mm/dd/yy`, `m/d/yyyy` | 03/15/2023, 03/15/23, 3/15/2023 |
+| `dd/mm/yyyy` | 15/03/2023 |
+| `d mmm yyyy`, `d-mmm-yy` | 15 Mar 2023, 15-Mar-23 |
+| `mmmm d, yyyy`, `dddd, mmmm d, yyyy` | March 15, 2023, Wednesday, March 15, 2023 |
+| `hh:mm`, `h:mm AM/PM` | 18:00, 6:00 PM |
+| `yyyy-mm-dd hh:mm:ss` | 2023-03-15 18:00:00 |
+
+Month and day names are in English; a language code such as `[$-409]` is read and ignored. In an XLSX file the code is written as it is (Excel's own number is used for the ones it has numbered, such as `m/d/yyyy` and `h:mm AM/PM`) and read back the same way.
+
+`formatProblem(code)` says why a code can't be used, in a sentence meant for the person who typed it, or gives `null`: an empty code, one over 255 characters, more than four sections, a quote or `[` that is never closed, a `[...]` that isn't a colour, condition or currency, `General` mixed with other codes in one section, and a bare letter that isn't a format code (the `T` in `yyyy-mm-ddThh:mm` needs quotes, `yyyy-mm-dd"T"hh:mm`, or a backslash). `session.setFormat` doesn't check; the grid editor's dialog does.
+
+### Typing a date into a formatted cell
+
+A date typed into a cell that already has a date or time format is stored as the date (a serial number) and shown in the cell's own format: type `12/1/2026`, `2026-12-01`, `Dec 1, 2026` or `12/1/26` into a `YYYY-MM-DD` cell and it reads `2026-12-01` every time. A cell with no format (General) or a number format takes the format the date was typed in (`m/d/yyyy`, `yyyy-mm-dd` or `d-mmm-yyyy`), as before. A time such as `14:30` goes into a cell whose format shows a time and keeps it; in a cell that only shows dates it brings `h:mm`, and a date typed into a cell that only shows a time brings its own date format, so neither is hidden.
+
+Text that isn't a date stays text, and a cell formatted as Text (`@`) keeps whatever is typed or pasted as text: `12/1/2026`, `00123`, `TRUE`. A formula typed into a Text cell is still a formula. The same rules apply to `session.setCell`, `setCells`, pasted tab-separated text and the replace command (`cellFromInput(text, fmt)` takes the cell's format as its second argument). Filling and pasting copied cells bring the source cell's value and format, as in Excel. Undo puts back both the value and the format the cell had.
+
+A format set on a whole column in the grid editor is set on the cells of the rows in use (and the first 100 rows), because a column has no format of its own; cells further down are General until they are formatted.
+
+### Choosing a format in the grid editor
+
+The toolbar's number format button lists the common formats and ends with **More formats…**, which is also in **Format > Number**. The dialog has a box for a format code and a list of ready-made dates, times, dates with times and numbers, each shown with the value of the selected cell (or an example date when the cell holds no number). Picking one fills the box, and typing a code changes the preview as you type. A code Excel would refuse shows the reason from `formatProblem` and **Apply** does nothing until it is fixed. **Apply** sets the format on every selected cell in one undo step; `General` puts the format back.
+
+The button shows the name of the active cell's format, or the code itself when it isn't one of the list's, so a cell showing `MM/DD/YY` reads `Month, day, short year` and one with `dd.mm.yy` reads `dd.mm.yy`.
+
 When someone types into a cell, `cellFromInput` reads what they typed as Excel does: `12%` is 0.12 with a percent format, `$5` a currency, `3/5/2024` a date, `'123` the text 123, `=A1+1` a formula.

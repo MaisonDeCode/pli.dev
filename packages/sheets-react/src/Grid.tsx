@@ -23,6 +23,10 @@ import {
   wholeRows,
   advance,
   isSingleCell,
+  homeSelection,
+  endSelection,
+  withShownActive,
+  cellHidden,
   parseCell,
   mergeAt,
   mergedRanges,
@@ -57,6 +61,9 @@ import {
   type PasteOptions,
 } from "@pli.dev/sheets";
 import { fontStack } from "@pli.dev/core";
+import { shownHiding, pastedFocus } from "./hiding";
+import { visibleBounds } from "@pli.dev/sheets";
+import { removeFromSelection, selectionCovers } from "@pli.dev/sheets";
 import { useFonts, useFontsVersion } from "@pli.dev/react";
 import { ChartView } from "./ChartView";
 import { ShapeHandles } from "./ShapeHandles";
@@ -140,6 +147,12 @@ export interface GridProps {
   onAssistKey?(event: ReactKeyboardEvent<HTMLTextAreaElement>): boolean;
   /** Called when the caret in the editor moves, with where it is in the text. */
   onCaret?(position: number): void;
+  /** Called when the kind of pointer changes: true when a finger has touched the grid, false when a mouse or pen has. */
+  onTouchInput?(touch: boolean): void;
+  /** The on-screen keyboard to ask for while a cell is typed into (`decimal` is the one for numbers). */
+  inputMode?: "text" | "decimal";
+  /** What the keyboard's return key says while a cell is typed into. */
+  enterKeyHint?: "enter" | "done" | "next" | "go";
   /** What the kinds of badge an app uses mean (see `ChipKind`). */
   chips?: Readonly<Record<string, ChipKind>>;
   /** Called to open the card of a badge whose kind has one (`ChipKind.card`): when the badge is clicked, or Space or Alt+Enter is pressed on its cell. */
@@ -203,6 +216,8 @@ export interface GridActions {
   edit(text?: string, back?: number): void;
   /** Scrolls the sheet so the cell is in view. */
   reveal(row: number, col: number): void;
+  /** Scrolls the sheet, if it has to, so the cell being typed in ends above `limit` (a height in the window, where the keys over the keyboard begin). */
+  keepAbove(limit: number): void;
 }
 
 type Hit =
@@ -253,10 +268,13 @@ function gripPoint(b: ChartBox, g: ChartGrip): { x: number; y: number } {
   return { x, y };
 }
 
+/** A Ctrl (Cmd) press on something that is already selected: what it would take out, what to say, and the selection before the press. */
+type Toggle = { area: Bounds; label: string; before: GridSelection };
+
 type Drag =
-  | { kind: "select"; anchor: { row: number; col: number }; more?: Bounds[] }
-  | { kind: "cols"; from: number; more?: Bounds[] }
-  | { kind: "rows"; from: number; more?: Bounds[] }
+  | { kind: "select"; anchor: { row: number; col: number }; more?: Bounds[]; toggle?: Toggle }
+  | { kind: "cols"; from: number; more?: Bounds[]; toggle?: Toggle }
+  | { kind: "rows"; from: number; more?: Bounds[]; toggle?: Toggle }
   | { kind: "move"; source: Bounds; grab: { row: number; col: number }; copy: boolean }
   | { kind: "point"; start: { row: number; col: number }; at: number; length: number; prefix: string }
   | { kind: "ref"; part: "edge" | "corner"; at: number; length: number; bounds: Bounds; grab: { row: number; col: number }; prefix: string; absolute: [boolean, boolean, boolean, boolean] }
@@ -676,13 +694,13 @@ function foundIn(found: ReadonlySet<string>, rows: readonly [number, number], co
   return out;
 }
 
-export function Grid({ session, sheetId, revision, selection, onSelect: onSelectProp, edit, onEdit, onCommit, copied, onCopied, readOnly, sinkRef, onContextMenu, onFilterMenu, onSlicerMenu, onExceptionMenu, actions, assist, onAssistKey, onCaret, chips, onChoiceMenu, onProblem, chartId = null, onChartSelect, onChartMenu, onChartEdit, cropId = null, onCropExit, onCropEnter, prompt = null, invalid = [], found, pageBreaks, onCellCard, onLinkOpen, onImageFiles, remoteImages = false, onNoteEdit, onChipCard, chipCard = null, viewRows = null, onTimelineMenu, pageView, onEditRange, threads, peers }: GridProps) {
+export function Grid({ session, sheetId, revision, selection, onSelect: onSelectProp, edit, onEdit, onCommit, copied, onCopied, readOnly, sinkRef, onContextMenu, onFilterMenu, onSlicerMenu, onExceptionMenu, actions, assist, onAssistKey, onCaret, onTouchInput, inputMode, enterKeyHint, chips, onChoiceMenu, onProblem, chartId = null, onChartSelect, onChartMenu, onChartEdit, cropId = null, onCropExit, onCropEnter, prompt = null, invalid = [], found, pageBreaks, onCellCard, onLinkOpen, onImageFiles, remoteImages = false, onNoteEdit, onChipCard, chipCard = null, viewRows = null, onTimelineMenu, pageView, onEditRange, threads, peers }: GridProps) {
   // A font that has just loaded changes how wide text is, so what depends on text widths is worked out again.
   const fontsVersion = useFontsVersion(useFonts());
   const sheet = useMemo(() => session.state.sheets.find((s) => s.id === sheetId) ?? session.state.sheets[0]!, [session, sheetId, revision]);
   /** Selecting a merged cell takes the whole merged range. */
   const merges = mergedRanges(sheet);
-  const onSelect = (next: GridSelection) => onSelectProp(expandToMerges(next, merges));
+  const onSelect = (next: GridSelection) => onSelectProp(withShownActive(expandToMerges(next, merges), hiding));
   const viewport = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 400 });
@@ -761,6 +779,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     }
     return rows;
   }, [sheet, viewRows]);
+  /** The hidden rows and columns the keys step over (the filter view being shown counts). */
+  const hiding = useMemo(() => shownHiding(sheet, viewRows), [sheet, viewRows]);
   const rowAx = useMemo(() => {
     const base = rowAxis(shownRows, autoRows);
     return preview?.axis === "row" ? withSize(base, shownRows === sheet.rows ? sheet : { ...sheet, rows: shownRows }, "row", preview.index, preview.px, autoRows) : base;
@@ -1273,6 +1293,9 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     return { vx: e.clientX - r.left, vy: e.clientY - r.top };
   };
 
+  /** What a Ctrl (Cmd) press on something already selected will take out of the selection when it is let go without a drag. */
+  const toggleOf = (area: Bounds, label: string): { toggle?: Toggle } => (selectionCovers(selection, area) ? { toggle: { area, label, before: selection } } : {});
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 || e.target !== scroller.current) return;
     const el = scroller.current!;
@@ -1280,7 +1303,10 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     if (vx >= el.clientWidth || vy >= el.clientHeight) return; // a scrollbar
     const isTouch = e.pointerType === "touch";
     const replayed = (e as { replayed?: true }).replayed === true;
-    if (!replayed && isTouch !== touch) setTouch(isTouch);
+    if (!replayed && isTouch !== touch) {
+      setTouch(isTouch);
+      onTouchInput?.(isTouch);
+    }
     let hit = hitTest(vx, vy);
     // A finger is too big for the fill handle, the selection's edge and the heading edges (the handles and grips are there for that): they are just the cell or heading.
     if (isTouch && (hit.kind === "fill" || hit.kind === "border")) hit = { kind: "cell", row: rowAx.indexAt(contentY(vy)), col: colAx.indexAt(contentX(vx)) };
@@ -1500,7 +1526,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     const adding = (e.ctrlKey || e.metaKey) && !e.shiftKey;
     const more = adding ? selectionRanges(selection) : undefined;
     if (hit.kind === "corner") {
-      onSelect(selectAll());
+      onSelect(selectAll(hiding));
       return;
     }
     if (hit.kind === "col") {
@@ -1510,8 +1536,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
         return;
       }
       const from = e.shiftKey ? selection.anchor.col : hit.col;
-      drag.current = { kind: "cols", from, ...(more ? { more } : {}) };
-      const next = wholeColumns(from, hit.col, e.shiftKey ? selection.anchor.row : 1);
+      drag.current = { kind: "cols", from, ...(more ? { more } : {}), ...(more ? toggleOf(selectionBounds(wholeColumns(hit.col, hit.col)), `Column ${colName(hit.col)}`) : {}) };
+      const next = wholeColumns(from, hit.col, e.shiftKey ? selection.anchor.row : 1, hiding);
       onSelect(more ? { ...next, more } : next);
       return;
     }
@@ -1522,8 +1548,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
         return;
       }
       const from = e.shiftKey ? selection.anchor.row : hit.row;
-      drag.current = { kind: "rows", from, ...(more ? { more } : {}) };
-      const next = wholeRows(from, hit.row, e.shiftKey ? selection.anchor.col : 1);
+      drag.current = { kind: "rows", from, ...(more ? { more } : {}), ...(more ? toggleOf(selectionBounds(wholeRows(hit.row, hit.row)), `Row ${hit.row}`) : {}) };
+      const next = wholeRows(from, hit.row, e.shiftKey ? selection.anchor.col : 1, hiding);
       onSelect(more ? { ...next, more } : next);
       return;
     }
@@ -1539,7 +1565,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
       onSelect({ ...selection, focus: pos });
     } else if (more) {
       // Ctrl+click adds another range, or takes a single cell out of the ones there are when it is already selected alone.
-      drag.current = { kind: "select", anchor: pos, more };
+      const merged = mergeAt(sheet, pos.row, pos.col) ?? { r1: pos.row, c1: pos.col, r2: pos.row, c2: pos.col };
+      drag.current = { kind: "select", anchor: pos, more, ...toggleOf(merged, merged.r1 === merged.r2 && merged.c1 === merged.c2 ? cellAddress(pos.row, pos.col) : rangeAddress(merged)) };
       onSelect(addRange(selection, caret(pos)));
     } else {
       drag.current = { kind: "select", anchor: pos };
@@ -1728,8 +1755,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     const col = colAx.indexAt(X);
     const row = rowAx.indexAt(Y);
     if (d.kind === "select") onSelect({ anchor: d.anchor, focus: { row, col }, ...(d.more ? { more: d.more } : {}) });
-    else if (d.kind === "cols") onSelect({ ...wholeColumns(d.from, col, selection.anchor.row), ...(d.more ? { more: d.more } : {}) });
-    else if (d.kind === "rows") onSelect({ ...wholeRows(d.from, row, selection.anchor.col), ...(d.more ? { more: d.more } : {}) });
+    else if (d.kind === "cols") onSelect({ ...wholeColumns(d.from, col, selection.anchor.row, hiding), ...(d.more ? { more: d.more } : {}) });
+    else if (d.kind === "rows") onSelect({ ...wholeRows(d.from, row, selection.anchor.col, hiding), ...(d.more ? { more: d.more } : {}) });
     else if (d.kind === "move") {
       const h = d.source.r2 - d.source.r1;
       const w = d.source.c2 - d.source.c1;
@@ -1803,6 +1830,18 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
       if (at.kind === "cell" && at.row === tap.row && at.col === tap.col) openChipCard(tap.row, tap.col, tap.value);
     }
     if (!d) return;
+    if ((d.kind === "select" || d.kind === "cols" || d.kind === "rows") && d.toggle) {
+      // Ctrl (Cmd) + click on something that is already selected takes it out again; dragging from it adds a range as ever.
+      const { area, label, before } = d.toggle;
+      const b = selectionBounds(selection);
+      if (e.type !== "pointercancel" && b.r1 === area.r1 && b.r2 === area.r2 && b.c1 === area.c1 && b.c2 === area.c2) {
+        const next = removeFromSelection(before, area);
+        onSelect(next);
+        sinkRef.current?.focus({ preventScroll: true });
+        announce(next === before ? `${label} stays selected, a selection keeps one cell.` : `${label} removed from the selection.`);
+      }
+      return;
+    }
     if (d.kind === "pbreak" || d.kind === "parea") {
       const { vx, vy } = viewportPoint(e);
       const target = pageDragTarget(d, contentX(vx), contentY(vy));
@@ -1999,6 +2038,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
   // ---- editing ----
   /** Says why a cell can't be changed (or asks for the password of the range it is in) and returns true, or returns false when it can. */
   const blocked = (row: number, col: number): boolean => {
+    // Nothing is typed into a hidden row or column.
+    if (cellHidden(hiding, row, col)) return true;
     const why = session.editBlock(sheet.id, cellAddress(row, col));
     if (!why) return false;
     if (why.editRange && onEditRange) onEditRange(why.editRange);
@@ -2362,26 +2403,26 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     const arrow = key === "ArrowUp" ? "up" : key === "ArrowDown" ? "down" : key === "ArrowLeft" ? "left" : key === "ArrowRight" ? "right" : null;
     if (arrow) {
       e.preventDefault();
-      onSelect(moveSelection(e.shiftKey ? selection : leaveMerge(selection, arrow, merges), arrow, { extend: e.shiftKey, ...(mod ? { filled } : {}) }));
+      onSelect(moveSelection(e.shiftKey ? selection : leaveMerge(selection, arrow, merges), arrow, { extend: e.shiftKey, hiding, ...(mod ? { filled } : {}) }));
     } else if (key === "Enter") {
       e.preventDefault();
-      onSelect(advance(leaveMerge(selection, e.shiftKey ? "up" : "down", merges), e.shiftKey ? "up" : "down"));
+      onSelect(advance(leaveMerge(selection, e.shiftKey ? "up" : "down", merges), e.shiftKey ? "up" : "down", hiding));
     } else if (key === "Tab") {
       e.preventDefault();
-      onSelect(advance(leaveMerge(selection, e.shiftKey ? "left" : "right", merges), e.shiftKey ? "left" : "right"));
+      onSelect(advance(leaveMerge(selection, e.shiftKey ? "left" : "right", merges), e.shiftKey ? "left" : "right", hiding));
     } else if (key === "Home") {
       e.preventDefault();
-      onSelect(mod ? caret({ row: 1, col: 1 }) : e.shiftKey ? { anchor: selection.anchor, focus: { row: selection.focus.row, col: 1 } } : caret({ row: active.row, col: 1 }));
+      onSelect(homeSelection(selection, { extend: e.shiftKey && !mod, sheet: mod, hiding }));
     } else if (key === "End" && mod) {
       e.preventDefault();
-      onSelect(caret({ row: Math.max(1, usedRows.r), col: Math.max(1, usedRows.c) }));
+      onSelect(endSelection(usedRows, hiding));
     } else if (key === "PageDown" || key === "PageUp") {
       e.preventDefault();
       const rows = Math.max(1, Math.floor((bodyH - frozenH) / 20) - 1);
-      onSelect(moveSelection(selection, key === "PageDown" ? "down" : "up", { extend: e.shiftKey, amount: rows }));
+      onSelect(moveSelection(selection, key === "PageDown" ? "down" : "up", { extend: e.shiftKey, amount: rows, hiding }));
     } else if (mod && (key === "a" || key === "A")) {
       e.preventDefault();
-      onSelect(selectAll());
+      onSelect(selectAll(hiding));
     } else if (mod && (key === "z" || key === "Z")) {
       e.preventDefault();
       if (e.shiftKey) session.redo();
@@ -2406,7 +2447,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
       toggleStyle("underline");
     } else if ((key === "Delete" || key === "Backspace") && !readOnly) {
       e.preventDefault();
-      session.batch(() => ranges.forEach((b) => session.clear(sheet.id, rangeAddress(clampToUsed(b)), "contents")));
+      // Cells in hidden rows and columns are left as they are.
+      session.batch(() => ranges.forEach((b) => visibleBounds(hiding, clampToUsed(b)).forEach((v) => session.clear(sheet.id, rangeAddress(v), "contents"))));
     } else if (key === "F2" && !e.shiftKey) {
       e.preventDefault();
       if (hasPicker(sheet.cells[cellAddress(active.row, active.col)], chips)) openChoices(active.row, active.col);
@@ -2433,7 +2475,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
 
   const toggleStyle = (key: "bold" | "italic" | "underline") => {
     const on = !!sheet.cells[cellAddress(active.row, active.col)]?.s?.[key];
-    session.batch(() => ranges.forEach((b) => session.setStyle(sheet.id, rangeAddress(clampToUsed(b)), { [key]: on ? null : true })));
+    session.batch(() => ranges.forEach((b) => visibleBounds(hiding, clampToUsed(b)).forEach((v) => session.setStyle(sheet.id, rangeAddress(v), { [key]: on ? null : true }))));
   };
 
   const onInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -2523,7 +2565,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
       if (copied.cut && !options.transpose) session.move(from, { sheet: sheet.id, at: origin });
       else session.copy(from, { sheet: sheet.id, at: origin }, copied.cut ? { ...options, cut: true } : options);
       // A transposed paste is as many rows tall as the copy was columns wide.
-      onSelect({ anchor: { row: bounds.r1, col: bounds.c1 }, focus: options.transpose ? { row: bounds.r1 + range.c2 - range.c1, col: bounds.c1 + range.r2 - range.r1 } : { row: bounds.r1 + range.r2 - range.r1, col: bounds.c1 + range.c2 - range.c1 } });
+      // The paste lands on the rows and columns that show, so it can end further down and to the right than the copy was tall and wide.
+      onSelect({ anchor: { row: bounds.r1, col: bounds.c1 }, focus: pastedFocus(session.sheet(copied.sheet), sheet, range, { row: bounds.r1, col: bounds.c1 }, !!options.transpose) });
       if (copied.cut) onCopied(null);
       return;
     }
@@ -2552,7 +2595,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     if (copied && copied.ranges.length === 1 && !copied.picture && text.replace(/\r?\n$/, "") === copied.text.replace(/\r?\n$/, "")) {
       const range = copied.ranges[0]!;
       session.pasteValues({ sheet: copied.sheet, range: rangeAddress(range) }, { sheet: sheet.id, at: cellAddress(bounds.r1, bounds.c1) });
-      onSelect({ anchor: { row: bounds.r1, col: bounds.c1 }, focus: { row: bounds.r1 + range.r2 - range.r1, col: bounds.c1 + range.c2 - range.c1 } });
+      onSelect({ anchor: { row: bounds.r1, col: bounds.c1 }, focus: pastedFocus(session.sheet(copied.sheet), sheet, range, { row: bounds.r1, col: bounds.c1 }, false) });
       return;
     }
     pasteText(text);
@@ -2571,7 +2614,16 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     valuesOnly.current = false;
     pasteText(text, html, plain ? { content: "values" } : {});
   };
-  actions.current = { paste: (text, html, options) => pasteText(text, html, options), edit: (text, back) => startEdit("edit", text, active.row, active.col, back ?? 0), reveal };
+  actions.current = { paste: (text, html, options) => pasteText(text, html, options), edit: (text, back) => startEdit("edit", text, active.row, active.col, back ?? 0),
+    reveal,
+    keepAbove: (limit) => {
+      const el = sinkRef.current;
+      const sc = scroller.current;
+      if (!editing || !el || !sc) return;
+      const over = el.getBoundingClientRect().bottom - limit;
+      if (over > 0) sc.scrollTop += over;
+    },
+  };
 
   /** Runs a handler, and says why when the sheet refuses what it did (a locked cell, a permission the sheet lacks). */
   const safely =
@@ -2890,8 +2942,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
             const col = hit.kind === "pbreak" && hit.axis === "col" ? hit.after + 1 : Math.max(1, colAx.indexAt(contentX(vx)));
             if (!inSelection(selection, row, col)) onSelect(caret({ row, col }));
           } else if (hit.kind === "cell" && !inSelection(selection, hit.row, hit.col)) onSelect(caret({ row: hit.row, col: hit.col }));
-          else if (hit.kind === "col" && !(spansColumns(bounds) && colSelected(hit.col))) onSelect(wholeColumns(hit.col, hit.col));
-          else if (hit.kind === "row" && !(spansRows(bounds) && rowSelected(hit.row))) onSelect(wholeRows(hit.row, hit.row));
+          else if (hit.kind === "col" && !(spansColumns(bounds) && colSelected(hit.col))) onSelect(wholeColumns(hit.col, hit.col, 1, hiding));
+          else if (hit.kind === "row" && !(spansRows(bounds) && rowSelected(hit.row))) onSelect(wholeRows(hit.row, hit.row, 1, hiding));
           sinkRef.current?.focus({ preventScroll: true });
           onContextMenu({ x: e.clientX, y: e.clientY });
         }}
@@ -3030,6 +3082,8 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
         spellCheck={false}
         autoCapitalize="off"
         autoCorrect="off"
+        {...(editing && inputMode ? { inputMode } : {})}
+        {...(editing && enterKeyHint ? { enterKeyHint } : {})}
         {...(editing && listShown ? { role: "combobox", "aria-haspopup": "listbox", "aria-autocomplete": "list", "aria-expanded": matches.length > 0, ...(matches.length > 0 ? { "aria-controls": listId } : {}), ...(listActive >= 0 && matches[listActive] ? { "aria-activedescendant": matchId(listId, listActive) } : {}) } : {})}
         aria-label={editing ? "Cell" : `${cellAddress(active.row, active.col)}${hasContent(sheet.cells[cellAddress(active.row, active.col)]) ? ", " + session.display(sheet.id, cellAddress(active.row, active.col)).text : ", empty"}${onChipCard && cardChip(sheet.cells[cellAddress(active.row, active.col)], chips) !== undefined ? ", press Space for details" : ""}`}
         onChange={onInput}

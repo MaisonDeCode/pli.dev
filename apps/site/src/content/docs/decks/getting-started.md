@@ -62,7 +62,7 @@ Each method is one undo step.
 | `addSlide({ layout?, after?, index? })`, `duplicateSlides`, `deleteSlides`, `moveSlides(ids, to)` | Slides; a deck always keeps at least one |
 | `setLayout(slide, layout)`, `resetSlide(slide)` | Change a slide's layout (content moves to the matching placeholders; text with no match stays as a text box) or put its placeholders back to the layout |
 | `setBackground`, `setNotes`, `setTransition`, `setSkipped`, `renameSlide` | Slide properties |
-| `addTextBox`, `addShape`, `addImage`, `addTable`, `insertElements` | New elements on a slide, layout or master |
+| `addTextBox`, `addShape`, `addImage`, `addTable`, `addVideo`, `insertElements` | New elements on a slide, layout or master |
 | `setFrame`, `setFrames`, `moveBy`, `updateElement(s)` | Position, size, rotation, any property |
 | `setText`, `formatText`, `formatParagraphs`, `setCellParagraphs` | Text, character formats (bold, size, colour, link…) on a range or a whole shape, bullets, alignment, spacing |
 | `fillPlaceholderWithPicture(slide, placeholder, src, naturalSize)` | Put a picture in a picture placeholder: it covers the frame, takes its shape and stays linked to the layout |

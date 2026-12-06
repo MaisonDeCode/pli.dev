@@ -269,7 +269,8 @@ describe("copying a table as a table", () => {
     s.copy({ sheet: "Sheet1", range: "A1:C4" }, { sheet: "Sheet2", at: "B2" });
     const t = s.tables("Sheet2")[0]!;
     expect(t.name).toBe("Sales2");
-    expect(t.range).toBe("B2:D5");
+    // The row the filter hid isn't copied: the copy is the header, the row that shows and the totals.
+    expect(t.range).toBe("B2:D4");
     expect(t.filters).toBeUndefined();
     expect(t.sort).toBeUndefined();
   });

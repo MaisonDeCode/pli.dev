@@ -1,3 +1,4 @@
+import { placeholderPoster } from "./video";
 import { toPdf as writePdf, type PdfGradient, type PdfImage, type PdfItem, type PdfLink, type PdfPage, type PdfPathCommand } from "@pli.dev/docs";
 import { parseHex, toHex } from "./color";
 import { chartScene, type PathCmd } from "./chartscene";
@@ -302,6 +303,7 @@ function sourcesOf(scene: Scene): string[] {
     for (const e of els) {
       if (e.hidden) continue;
       if (e.kind === "image" && e.src) out.push(e.src);
+      if (e.kind === "video") out.push(e.src?.startsWith("data:") ? e.src : placeholderPoster());
       if (e.fill.kind === "image") out.push(e.fill.src);
       if (e.kind === "group" && e.children) walk(e.children);
       if (e.table) for (const r of e.table.rows) for (const c of r.cells) if (c.fill.kind === "image") out.push(c.fill.src);
@@ -699,6 +701,23 @@ function drawImage(ctx: Ctx, el: ResolvedElement): void {
   if (el.link) cv.link(el.x, el.y, el.w, el.h, el.link);
 }
 
+/**
+ * A video on a page can't play: it is drawn as its poster with a play button, and the whole frame links to the video
+ * (a poster that is only an address on the web, which a PDF can't fetch, gives way to the placeholder).
+ */
+function drawVideo(ctx: Ctx, el: ResolvedElement): void {
+  const video = el.video;
+  if (!video) return;
+  drawImage(ctx, { ...el, kind: "image", src: el.src?.startsWith("data:") ? el.src : placeholderPoster(), crop: undefined, link: undefined, geometry: "rect", custom: undefined });
+  const cv = ctx.cv;
+  const r = Math.max(10, Math.min(40, Math.min(el.w, el.h) * 0.12));
+  const cx = el.x + el.w / 2;
+  const cy = el.y + el.h / 2;
+  cv.path(mapCmds(presetPdfPath("ellipse", 2 * r, 2 * r)[0]!.commands, (x, y) => [x + cx - r, y + cy - r]), { fill: "#000000", fillAlpha: 0.65 });
+  cv.path([["M", cx - r * 0.3, cy - r * 0.5], ["L", cx + r * 0.55, cy], ["L", cx - r * 0.3, cy + r * 0.5], ["Z"]], { fill: "#ffffff" });
+  cv.link(el.x, el.y, el.w, el.h, video.url);
+}
+
 function drawTable(ctx: Ctx, el: ResolvedElement): void {
   const t = el.table;
   if (!t) return;
@@ -762,6 +781,7 @@ function drawElement(ctx: Ctx, el: ResolvedElement): void {
   else if (el.kind === "chart") drawChart(ctx, el);
   else if (el.kind === "table") drawTable(ctx, el);
   else if (el.kind === "image") drawImage(ctx, el);
+  else if (el.kind === "video") drawVideo(ctx, el);
   else drawShape(ctx, el);
 }
 

@@ -73,14 +73,15 @@ function shown(calc: Calculator, wb: Workbook, sheetId: string, row: number, col
   return formatValue(v, wb.sheets.find((s) => s.id === sheetId)?.cells[address]?.fmt).text;
 }
 
-/** A range as it shows, as tab-separated text, the way spreadsheets copy to the clipboard. */
-export function rangeToTsv(calc: Calculator, sheetId: string, b: Bounds): string {
+/**
+ * A range as it shows, as tab-separated text, the way spreadsheets copy to the clipboard. With `rows` and `cols`, only those rows
+ * and columns of it are written (the ones that aren't hidden).
+ */
+export function rangeToTsv(calc: Calculator, sheetId: string, b: Bounds, only?: { rows?: readonly number[]; cols?: readonly number[] }): string {
+  const rows = only?.rows ?? Array.from({ length: b.r2 - b.r1 + 1 }, (_, i) => b.r1 + i);
+  const cols = only?.cols ?? Array.from({ length: b.c2 - b.c1 + 1 }, (_, i) => b.c1 + i);
   const lines: string[] = [];
-  for (let r = b.r1; r <= b.r2; r++) {
-    const fields: string[] = [];
-    for (let c = b.c1; c <= b.c2; c++) fields.push(quoteTsv(shown(calc, calc.workbook, sheetId, r, c)));
-    lines.push(fields.join("\t"));
-  }
+  for (const r of rows) lines.push(cols.map((c) => quoteTsv(shown(calc, calc.workbook, sheetId, r, c))).join("\t"));
   return lines.join("\n");
 }
 
@@ -102,9 +103,9 @@ export interface HtmlLook {
  * A range as an HTML table that other spreadsheets and documents paste as a table, with each cell's look as inline
  * styles (so Excel and Google Sheets keep fills, fonts and borders) and merged ranges as spans.
  */
-export function rangeToHtml(calc: Calculator, sheetId: string, b: Bounds, look: HtmlLook = {}): string {
-  const rows = Array.from({ length: b.r2 - b.r1 + 1 }, (_, i) => b.r1 + i);
-  const cols = Array.from({ length: b.c2 - b.c1 + 1 }, (_, i) => b.c1 + i);
+export function rangeToHtml(calc: Calculator, sheetId: string, b: Bounds, look: HtmlLook = {}, only?: { rows?: readonly number[]; cols?: readonly number[] }): string {
+  const rows = only?.rows ?? Array.from({ length: b.r2 - b.r1 + 1 }, (_, i) => b.r1 + i);
+  const cols = only?.cols ?? Array.from({ length: b.c2 - b.c1 + 1 }, (_, i) => b.c1 + i);
   return `<meta charset="utf-8">${cellsToTable(calc, sheetId, rows, cols, look)}`;
 }
 

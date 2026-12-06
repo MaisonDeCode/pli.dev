@@ -32,6 +32,8 @@ const { deck, warnings } = fromPptx(fileBytes);     // .pptx, .potx or .ppsx
 
 **Export** writes a slide master and theme for each Pli master, a layout for each Pli layout, and slides whose placeholders stay linked to their layout, so they inherit position and text style. Speaker notes become notes slides, and pictures become media parts (identical pictures are stored once). Hyperlinks, hidden slides, tables, groups, gradients, shadows, arrowheads and transitions are written too. The bytes depend only on the deck and the `date` option, so the same deck gives the same file.
 
+Videos are written as PowerPoint writes an online video: the poster picture with a link to the video and a click-to-play action (see [Video](/decks/video/#powerpoint-and-pdf)).
+
 **Import** reads the same parts, and handles the quirks of Google Slides exports. It applies each master's colour map (so a dark template that swaps background and text colours comes out right), resolves shape style references against the theme, flattens group transforms into slide coordinates, and reads pictures into `data:` URIs. Speaker notes, transitions and hidden slides come through.
 
 Fonts are written by name (`Lora` stays `Lora`), with `pitchFamily` beside it so that a computer without the font picks a similar one. PowerPoint has no Google fonts: pass `{ fonts: "office" }` to `toPptx` to write the nearest Office font instead. Font files are not embedded in the PPTX. See [Fonts](/platform/fonts/#fonts-in-files).
@@ -42,12 +44,13 @@ Whatever can't be carried over is reported in `warnings`, never thrown:
 |---|---|
 | Charts | Column, bar, line, area, pie, doughnut and scatter charts (and column + line combinations) become native charts, see [Charts](/decks/charts/). Other kinds (radar, surface, stock, bubble, waterfall, treemap…) become an empty dashed box with the chart's title, with a warning |
 | SmartArt | Read from its cached drawing |
-| Video, audio, embedded objects | Only the picture shown on the slide is kept |
+| Video | A link to YouTube, Vimeo or a video file becomes a playing video element, see [Video](/decks/video/). A video stored inside the file, or on the author's computer, keeps only its picture, with a warning |
+| Audio, embedded objects | Only the picture shown on the slide is kept |
 | Freeform shapes (`custGeom`) | Kept as custom geometry: lines, curves and arcs, including arcs and guide formulas, on shapes and on shaped pictures such as circular frames. A shape that points at guides it doesn't define falls back to its box, with a warning |
 | Fonts embedded in the file (`.fntdata`) | Not read: the font names are kept, so the text shows in that font where it is installed or supplied (see PDF below) |
 | Vertical text, table styles | Not read |
 | Comments | Read and written, with replies, authors and resolved state, as legacy and modern PowerPoint comments, see [Collaboration](/decks/collaboration/#in-powerpoint-and-google-slides) |
-| Animations | Object animations are read, see [Animations](#animations) below; sounds, media commands and animations started by clicking a shape are skipped, with a warning |
+| Animations | Object animations are read, see [Animations](#animations) below; sounds, and media commands and animations started by clicking a shape (other than the play click of a video) are skipped, with a warning |
 
 A file that isn't a zip, or that has no presentation part, throws a `PliError` with code `invalid_document`. A zip that is cut short is read as far as it goes, with a warning. Files are read with limits on unpacked size, number of slides and nesting, so a file made to fill memory is refused.
 
@@ -100,6 +103,8 @@ const { bytes, warnings } = await deckToPdf(session.deck, { title: "Launch plan"
 Options: `slides` (which slides, in order; skipped slides are left out unless named), `notes` (one portrait page per slide with the speaker notes under it), `fonts` (TrueType files to embed; text in a font that isn't given is drawn in the nearest standard PDF font), `rasterize`, `date` and `compress`. `toPdf` is the same without the `await`.
 
 Pictures: JPEG and PNG pictures are read by Pli itself; for any other format give the host's own decoder as `rasterize` (a browser can draw the picture on a canvas and return its pixels). A picture that can't be decoded is drawn as a labelled grey box and reported in `warnings`.
+
+Videos are drawn as their poster with a play button, and the picture is a link to the video.
 
 The writer supports opacity, rotation, real gradients (linear and radial, including ones that fade to transparent), blurred shadows, and pictures that are rotated, mirrored, cropped or cut to a shape. These are approximated: a blurred shadow is drawn as a blurred picture of the shape, right-to-left text is not reordered, and a gradient's focus point is a circle sized by the shape's shorter side.
 

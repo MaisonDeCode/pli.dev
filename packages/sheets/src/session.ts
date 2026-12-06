@@ -62,6 +62,8 @@ import { MAX_ASK, askPart, collectExternalRefs, collectExternalTables, keptCells
 import { applyExternalCells } from "./external-sheets";
 import { cleanExternalTable } from "./external-tables";
 import { fillValidationOps, type FillPair } from "./validation-fill";
+import { meetsHidden, spreadPlan, withoutFormulas } from "./paste-visible";
+import { anyHidden, cellHidden, colHidden, hasHiddenCells, hiddenIndexes, landing, rowHidden, visibleBounds, visibleList } from "./visible";
 import { MAX_SNAPSHOT_ITEMS, externalPart, parseExternalRef, readDay, snapshotItems, type ExternalListResolver, type ExternalListStatus, type ExternalRefresh, type ExternalTableResolver } from "./external-list";
 import { MAX_COLS, MAX_ROWS, emptyCell, type Border, type Cell, type CellLink, type CellPicture, type CellBorders, type CellControl, type Chart, type ChartSeries, type ChartType, type CellStyle, type ConditionalRule, type FilterCriterion, type FilterRule, type ImageBorder, type ImageCrop, type ImagePlacement, type ImageShadow, type IterationSettings, type PageSetup, type Permission, type Pivot, type PivotAxisField, type PivotCalculatedField, type PivotGroup, type PivotValue, type Sheet, type SheetFilter, type SheetImage, type SheetProtection, type Slicer, type SparklineGroup, type Table, type TableStyleDef, type Validation, type Workbook, type ImageArtistic, type ImageShape, type ImageGlow, type ImageReflection, type NoteBox, type FilterView, type Timeline, type TimelineLevel, type HeaderFooterPicture, type HeaderFooterPictures, type HeaderFooterSection, type PivotCalculatedItem, type PivotRange, type PivotSlicer, type PivotStyle, type PivotTimeline, type SortLevel, type IconRef, type SlicerStyleDef, type FilterViewTable, type ExternalBook, type ExternalTable, type PivotFormat, type PivotStyleDef, type DataBlock, type DataModel } from "./model";
 import { compareValues, isError, type Value } from "./values";
@@ -2298,6 +2300,8 @@ export class SheetSession {
       const hits: { row: number; col: number; text: string }[] = [];
       const look = (row: number, col: number) => {
         if (limit && (row < limit.r1 || row > limit.r2 || col < limit.c1 || col > limit.c2)) return;
+        // Cells in hidden rows and columns are not looked at (so not found, counted or replaced).
+        if (cellHidden(s, row, col)) return;
         const address = cellAddress(row, col);
         const cell = s.cells[address];
         if (options.format && !hasFormat(cell, options.format)) return;
@@ -2402,7 +2406,7 @@ export class SheetSession {
 
   /** Whether typing `input` into the cell would be accepted by what sits on it: a checkbox, a strict dropdown, a table's column name. */
   #takes(s: Sheet, address: string, old: Cell, input: string): boolean {
-    const parsed = cellFromInput(input);
+    const parsed = cellFromInput(input, old.fmt);
     try {
       checkAgainstControl(old.control, parsed);
       if (s.tables?.length) this.#withTables(s, { [address]: merge(old, parsed) });
@@ -2437,7 +2441,7 @@ export class SheetSession {
       if (!pos) throw new PliError("out_of_range", `"${address}" is not a cell address`);
       const key = cellAddress(pos.row, pos.col);
       const old = s.cells[key];
-      const parsed = typeof input === "string" ? cellFromInput(input) : input === null ? null : { v: input };
+      const parsed = typeof input === "string" ? cellFromInput(input, old?.fmt) : input === null ? null : { v: input };
       // Typing a web address makes a link, as in Excel; text forced with a leading ' stays text.
       if (options.links && typeof input === "string" && !input.startsWith("'") && typeof parsed?.v === "string" && parsed.f === undefined) {
         const to = linkInText(parsed.v);
@@ -2756,6 +2760,7 @@ export class SheetSession {
     const dRow = origin.row - b.r1;
     const dCol = origin.col - b.c1;
     if (b.r2 + dRow > MAX_ROWS || b.c2 + dCol > MAX_COLS) throw new PliError("out_of_range", "That doesn't fit on the sheet");
+    if (anyHidden(src, b) || anyHidden(dst, { r1: origin.row, c1: origin.col, r2: origin.row + (b.r2 - b.r1), c2: origin.col + (b.c2 - b.c1) })) return this.#copyShown(src, dst, b, origin, options);
     const content = options.cut ? "all" : options.content ?? "all";
     const writes: Record<string, Cell | null> = {};
     const clears: Record<string, Cell | null> = {};
@@ -2781,6 +2786,90 @@ export class SheetSession {
     this.commit(ops, { vet: { action: options.cut ? "move" : "copy", sheet: dst.id, bounds: { r1: b.r1 + dRow, c1: b.c1 + dCol, r2: b.r2 + dRow, c2: b.c2 + dCol }, from: { sheet: src.id, dRow, dCol }, ...(options.cut ? { whole: true } : {}) } });
   }
 
+  /**
+   * A copy (or a cut) when hidden rows or columns are in the way, as in Excel's and Google Sheets' paste into a filtered or
+   * partly hidden range: only the cells that show are taken, and they land on the rows and columns that show, so a hidden
+   * row or column is neither copied nor written. Each cell's formula is shifted by the distance it really moves.
+   */
+  #copyShown(src: Sheet, dst: Sheet, b: Bounds, origin: { row: number; col: number }, options: { cut?: boolean } & PasteOptions): void {
+    const rowsFrom = visibleList(src, "row", b.r1, b.r2);
+    const colsFrom = visibleList(src, "col", b.c1, b.c2);
+    if (!rowsFrom.length || !colsFrom.length) return;
+    const rowsTo = landing(dst, "row", origin.row, rowsFrom.length);
+    const colsTo = landing(dst, "col", origin.col, colsFrom.length);
+    if (!rowsTo || !colsTo) throw new PliError("out_of_range", "That doesn't fit on the sheet");
+    const cut = !!options.cut;
+    const content = cut ? "all" : options.content ?? "all";
+    const writes: Record<string, Cell | null> = {};
+    const clears: Record<string, Cell | null> = {};
+    rowsFrom.forEach((r, i) =>
+      colsFrom.forEach((c, j) => {
+        const key = cellAddress(r, c);
+        const cell = src.cells[key];
+        const target = cellAddress(rowsTo[i]!, colsTo[j]!);
+        if (cell) writes[target] = cell.f !== undefined && !cut ? { ...cell, f: shiftFormula(cell.f, rowsTo[i]! - r, colsTo[j]! - c) } : cell;
+        else writes[target] = null;
+        if (cut && cell) clears[key] = null;
+        if (content !== "all" && !cut) writes[target] = blendCell(content, dst.cells[target], this.#contentOf(src, key, writes[target] ?? null, content));
+      }),
+    );
+    const ops: SheetOp[] = [];
+    if (cut && src.id === dst.id) ops.push({ type: "set_cells", sheet: src.id, cells: { ...clears, ...writes } });
+    else {
+      if (cut) ops.push({ type: "set_cells", sheet: src.id, cells: clears });
+      ops.push({ type: "set_cells", sheet: dst.id, cells: writes });
+    }
+    // Merged ranges, rules and validations go block by block, each block being cells that moved the same distance.
+    const stretches = (list: readonly number[], to: readonly number[]): [number, number][] => {
+      const out: [number, number][] = [];
+      let from = 0;
+      for (let i = 1; i <= list.length; i++) {
+        if (i === list.length || list[i]! !== list[i - 1]! + 1 || to[i]! !== to[i - 1]! + 1) {
+          out.push([from, i - 1]);
+          from = i;
+        }
+      }
+      return out;
+    };
+    if (content === "all" || content === "formats") {
+      const seen = new Set<string>();
+      for (const [i0, i1] of stretches(rowsFrom, rowsTo))
+        for (const [j0, j1] of stretches(colsFrom, colsTo)) {
+          const block: Bounds = { r1: rowsFrom[i0]!, r2: rowsFrom[i1]!, c1: colsFrom[j0]!, c2: colsFrom[j1]! };
+          for (const op of [...this.relocateMerges(src, dst, block, rowsTo[i0]! - rowsFrom[i0]!, colsTo[j0]! - colsFrom[j0]!, cut), ...this.relocateFormats(src, dst, block, rowsTo[i0]! - rowsFrom[i0]!, colsTo[j0]! - colsFrom[j0]!, cut)]) {
+            const id = JSON.stringify(op);
+            if (op.type === "add_rule" || op.type === "add_validation" || !seen.has(id)) ops.push(op);
+            seen.add(id);
+          }
+        }
+    }
+    if (content === "all" && !cut && !options.asRange) {
+      // A table that lies inside what is copied comes as a table of the rows and columns that show, when they land side by side.
+      const rowAtFrom = new Map(rowsFrom.map((r, i) => [r, i]));
+      const colAtFrom = new Map(colsFrom.map((c, j) => [c, j]));
+      const inside = (list: readonly number[], first: number, last: number) => list.filter((x) => x >= first && x <= last);
+      const place = (tb: Bounds): Bounds | null => {
+        const rs = inside(rowsFrom, tb.r1, tb.r2);
+        const cs = inside(colsFrom, tb.c1, tb.c2);
+        if (!rs.length || !cs.length || rs[0] !== tb.r1) return null;
+        const r1 = rowsTo[rowAtFrom.get(rs[0]!)!]!;
+        const r2 = rowsTo[rowAtFrom.get(rs[rs.length - 1]!)!]!;
+        const c1 = colsTo[colAtFrom.get(cs[0]!)!]!;
+        const c2 = colsTo[colAtFrom.get(cs[cs.length - 1]!)!]!;
+        return r2 - r1 === rs.length - 1 && c2 - c1 === cs.length - 1 ? { r1, c1, r2, c2 } : null;
+      };
+      const at = (row: number, col: number) => cellAddress(rowsTo[rowAtFrom.get(row) ?? 0]!, colsTo[colAtFrom.get(col) ?? 0]!);
+      ops.push(...this.#copyTables(src, dst, b, 0, 0, writes, { place, at }));
+    }
+    if (options.widths === true) {
+      colsFrom.forEach((c, j) => ops.push({ type: "set_size", sheet: dst.id, axis: "col", index: colsTo[j]!, size: src.columns?.[colName(c)]?.size ?? null }));
+      rowsFrom.forEach((r, i) => ops.push({ type: "set_size", sheet: dst.id, axis: "row", index: rowsTo[i]!, size: src.rows?.[String(r)]?.size ?? null }));
+    }
+    const rowOf = new Map(rowsTo.map((r, i) => [r, rowsFrom[i]!]));
+    const colOf = new Map(colsTo.map((c, j) => [c, colsFrom[j]!]));
+    this.commit(ops, { vet: { action: cut ? "move" : "copy", sheet: dst.id, bounds: { r1: rowsTo[0]!, c1: colsTo[0]!, r2: rowsTo[rowsTo.length - 1]!, c2: colsTo[colsTo.length - 1]! }, from: { sheet: src.id, dRow: rowsTo[0]! - rowsFrom[0]!, dCol: colsTo[0]! - colsFrom[0]!, at: (row, col) => ({ row: rowOf.get(row) ?? row, col: colOf.get(col) ?? col }) }, ...(cut ? { whole: true } : {}) } });
+  }
+
   /** What a copied cell brings to a paste of its values or its formulas: the cell, or the value its formula gives. */
   #contentOf(src: Sheet, key: string, shifted: Cell | null, content: PasteContent): Cell | null {
     if (!shifted || content === "formats") return shifted;
@@ -2804,7 +2893,7 @@ export class SheetSession {
    * (`Table1` gives `Table2`), keeps the style, calculated columns, totals row and header, and shows all its rows. Formulas
    * inside it that named the original now name the copy. A copy that would land on another table is left as cells.
    */
-  #copyTables(src: Sheet, dst: Sheet, b: Bounds, dRow: number, dCol: number, writes: Record<string, Cell | null>): SheetOp[] {
+  #copyTables(src: Sheet, dst: Sheet, b: Bounds, dRow: number, dCol: number, writes: Record<string, Cell | null>, shown?: { place(table: Bounds): Bounds | null; at(row: number, col: number): string }): SheetOp[] {
     const ops: SheetOp[] = [];
     const taken: string[] = [];
     const made: Table[] = [];
@@ -2816,7 +2905,9 @@ export class SheetSession {
     for (const t of src.tables ?? []) {
       const tb = this.bounds(t.range);
       if (tb.r1 < b.r1 || tb.r2 > b.r2 || tb.c1 < b.c1 || tb.c2 > b.c2) continue;
-      const range = rangeAddress({ r1: tb.r1 + dRow, c1: tb.c1 + dCol, r2: tb.r2 + dRow, c2: tb.c2 + dCol });
+      const placed = shown ? shown.place(tb) : { r1: tb.r1 + dRow, c1: tb.c1 + dCol, r2: tb.r2 + dRow, c2: tb.c2 + dCol };
+      if (!placed) continue;
+      const range = rangeAddress(placed);
       const name = copyTableName(this.state, t.name, taken);
       const copy = copiedTable(t, createId("table_"), name, range);
       if (copy.calculated) copy.calculated = Object.fromEntries(Object.entries(copy.calculated).map(([k, f]) => [k, renameTableIn(f, t.name, name)]));
@@ -2830,7 +2921,7 @@ export class SheetSession {
       // Formulas in the copy that named the original name the copy.
       for (let r = tb.r1; r <= tb.r2; r++)
         for (let c = tb.c1; c <= tb.c2; c++) {
-          const key = cellAddress(r + dRow, c + dCol);
+          const key = shown ? shown.at(r, c) : cellAddress(r + dRow, c + dCol);
           const w = writes[key];
           if (w?.f !== undefined) {
             const f = renameTableIn(w.f, t.name, name);
@@ -2988,6 +3079,8 @@ export class SheetSession {
     const dCol = origin.col - b.c1;
     if (b.r2 + dRow > MAX_ROWS || b.c2 + dCol > MAX_COLS || b.r1 + dRow < 1 || b.c1 + dCol < 1) throw new PliError("out_of_range", "That doesn't fit on the sheet");
     if (dRow === 0 && dCol === 0 && src.id === dst.id) return;
+    // With hidden rows or columns in the way only the cells that show move, onto the ones that show; formulas elsewhere that pointed at them keep pointing where they did.
+    if (anyHidden(src, b) || anyHidden(dst, { r1: origin.row, c1: origin.col, r2: origin.row + (b.r2 - b.r1), c2: origin.col + (b.c2 - b.c1) })) return this.#copyShown(src, dst, b, origin, { cut: true });
     const moving: [string, Cell][] = [];
     const srcCells = { ...src.cells };
     for (let r = b.r1; r <= b.r2; r++)
@@ -3075,29 +3168,45 @@ export class SheetSession {
     const b = this.bounds(range);
     const cells: Record<string, Cell | null> = {};
     const pairs: FillPair[] = [];
-    for (let r = b.r1; r <= b.r2; r++)
-      for (let c = b.c1; c <= b.c2; c++) {
-        if ((direction === "down" && r === b.r1) || (direction === "right" && c === b.c1)) continue;
-        const sr = direction === "down" ? b.r1 : r;
-        const sc = direction === "right" ? b.c1 : c;
+    // Hidden rows and columns are left as they are: the cells that show copy the first one that shows.
+    const rows = anyHidden(s, b) ? visibleList(s, "row", b.r1, b.r2) : null;
+    const cols = anyHidden(s, b) ? visibleList(s, "col", b.c1, b.c2) : null;
+    const rowList = rows ?? Array.from({ length: b.r2 - b.r1 + 1 }, (_, i) => b.r1 + i);
+    const colList = cols ?? Array.from({ length: b.c2 - b.c1 + 1 }, (_, i) => b.c1 + i);
+    if (!rowList.length || !colList.length) return;
+    const top = rowList[0]!;
+    const left = colList[0]!;
+    for (const r of rowList)
+      for (const c of colList) {
+        if ((direction === "down" && r === top) || (direction === "right" && c === left)) continue;
+        const sr = direction === "down" ? top : r;
+        const sc = direction === "right" ? left : c;
         const cell = s.cells[cellAddress(sr, sc)];
         cells[cellAddress(r, c)] = cell ? (cell.f !== undefined ? { ...cell, f: shiftFormula(cell.f, r - sr, c - sc) } : cell) : null;
         pairs.push([r, c, sr, sc]);
       }
     // The cells filled get the validation of the cells they copy, as in Excel.
-    const filled: Bounds = direction === "down" ? { ...b, r1: b.r1 + 1 } : { ...b, c1: b.c1 + 1 };
-    if (Object.keys(cells).length) this.commit([{ type: "set_cells", sheet: s.id, cells }, ...fillValidationOps(s, filled, pairs)], { vet: { action: "fill", sheet: s.id, bounds: filled } });
+    const filled: Bounds = direction === "down" ? { ...b, r1: Math.min(b.r2, rowList[1] ?? b.r2 + 1) } : { ...b, c1: Math.min(b.c2, colList[1] ?? b.c2 + 1) };
+    if (Object.keys(cells).length) this.commit([{ type: "set_cells", sheet: s.id, cells }, ...fillValidationOps(s, visibleBounds(s, filled), pairs)], { vet: { action: "fill", sheet: s.id, bounds: filled } });
   }
 
   /** A range as tab-separated text, as it shows, for the clipboard. */
   toText(sheet: string, range: string): string {
-    return rangeToTsv(this.calculator, this.sheet(sheet).id, this.bounds(range));
+    const s = this.sheet(sheet);
+    const b = this.bounds(range);
+    return rangeToTsv(this.calculator, s.id, b, this.#shownLists(s, b));
+  }
+
+  /** The rows and columns of a range that a copy takes: the ones that aren't hidden (all of them, when none are). */
+  #shownLists(s: Sheet, b: Bounds): { rows?: number[]; cols?: number[] } {
+    return anyHidden(s, b) ? { rows: visibleList(s, "row", b.r1, b.r2), cols: visibleList(s, "col", b.c1, b.c2) } : {};
   }
 
   /** A range as an HTML table, for the clipboard. */
   toHtml(sheet: string, range: string): string {
     const s = this.sheet(sheet);
-    return rangeToHtml(this.calculator, s.id, this.bounds(range), { effect: (r, c) => this.#formats.effect(s, r, c), table: (r, c) => tableLook(s, r, c, this.state.tableStyles, this.state.themeColors), ...(s.conditional?.length ? { rules: s.conditional } : {}) });
+    const b = this.bounds(range);
+    return rangeToHtml(this.calculator, s.id, b, { effect: (r, c) => this.#formats.effect(s, r, c), table: (r, c) => tableLook(s, r, c, this.state.tableStyles, this.state.themeColors), ...(s.conditional?.length ? { rules: s.conditional } : {}) }, this.#shownLists(s, b));
   }
 
   /**
@@ -3111,8 +3220,13 @@ export class SheetSession {
     const table = parseHtmlTable(html);
     if (!table) return null;
     const s = this.sheet(sheet);
-    const plan = planHtmlPaste(this.state, s, origin, table, options);
+    let plan = planHtmlPaste(this.state, s, origin, table, options);
     if (!plan) return null;
+    // Hidden rows and columns are stepped over: the cells go to the next ones that show.
+    if (meetsHidden(s, plan.target)) {
+      const laid = planHtmlPaste(this.state, s, origin, withoutFormulas(table), { ...options, asRange: true, widths: false });
+      if (laid) plan = spreadPlan(s, origin, laid);
+    }
     const ops: SheetOp[] = [];
     for (const m of plan.unmerge) ops.push({ type: "remove_merge", sheet: s.id, range: rangeAddress(m) });
     ops.unshift(...this.#withTables(s, plan.cells));
@@ -3137,12 +3251,17 @@ export class SheetSession {
     }
     const width = Math.max(...rows.map((r) => r.length));
     if (origin.row + rows.length - 1 > MAX_ROWS || origin.col + width - 1 > MAX_COLS) throw new PliError("out_of_range", "That doesn't fit on the sheet");
-    const area: Bounds = { r1: origin.row, c1: origin.col, r2: origin.row + rows.length - 1, c2: origin.col + width - 1 };
+    const s = this.sheet(sheet);
+    // Hidden rows and columns are stepped over: the fields go to the next rows and columns that show.
+    const rowAt = landing(s, "row", origin.row, rows.length);
+    const colAt = landing(s, "col", origin.col, width);
+    if (!rowAt || !colAt) throw new PliError("out_of_range", "That doesn't fit on the sheet");
+    const area: Bounds = { r1: rowAt[0]!, c1: colAt[0]!, r2: rowAt[rows.length - 1]!, c2: colAt[width - 1]! };
     const inputs: Record<string, string> = {};
     rows.forEach((row, i) => {
-      for (let j = 0; j < width; j++) inputs[cellAddress(origin.row + i, origin.col + j)] = row[j] ?? "";
+      for (let j = 0; j < width; j++) inputs[cellAddress(rowAt[i]!, colAt[j]!)] = row[j] ?? "";
     });
-    this.setCells(sheet, inputs, { validate: false, vet: { action: "paste", sheet: this.sheet(sheet).id, bounds: area } });
+    this.setCells(sheet, inputs, { validate: false, vet: { action: "paste", sheet: s.id, bounds: area } });
     return rangeAddress(area);
   }
 
@@ -3162,36 +3281,41 @@ export class SheetSession {
     const vertical = Math.max(down, up) >= Math.max(right, left);
     const writes: Record<string, Cell | null> = {};
     const pairs: FillPair[] = [];
-    const lines = vertical ? a.c2 - a.c1 + 1 : a.r2 - a.r1 + 1;
-    const length = vertical ? a.r2 - a.r1 + 1 : a.c2 - a.c1 + 1;
-    const from = vertical ? (down >= up ? length : -(up)) : right >= left ? length : -left;
-    const to = vertical ? (down >= up ? length + down - 1 : -1) : right >= left ? length + right - 1 : -1;
     if ((vertical ? Math.max(down, up) : Math.max(right, left)) <= 0) return;
+    const forward = vertical ? down >= up : right >= left;
     // Merged cells in the source are repeated with it (and fill as a copy, not a series); a clash with other merged cells is refused.
     const filled: Bounds = vertical ? (down >= up ? { ...a, r1: a.r2 + 1, r2: t.r2 } : { ...a, r1: t.r1, r2: a.r1 - 1 }) : right >= left ? { ...a, c1: a.c2 + 1, c2: t.c2 } : { ...a, c1: t.c1, c2: a.c1 - 1 };
     const clash = fillClash(s, a, filled);
     if (clash) throw new PliError("invalid_operation", clash);
     const merged = mergedRanges(s).some((m) => within(m, a));
-    for (let line = 0; line < lines; line++) {
-      const seq: (Cell | undefined)[] = [];
-      for (let i = 0; i < length; i++) seq.push(s.cells[vertical ? cellAddress(a.r1 + i, a.c1 + line) : cellAddress(a.r1 + line, a.c1 + i)]);
+    // Hidden rows and columns are left out, in the cells copied and in the cells filled: a series carries on over the ones that show.
+    const along = (first: number, last: number) => visibleList(s, vertical ? "row" : "col", first, last);
+    const across = visibleList(s, vertical ? "col" : "row", vertical ? a.c1 : a.r1, vertical ? a.c2 : a.r2);
+    const srcAxis = along(vertical ? a.r1 : a.c1, vertical ? a.r2 : a.c2);
+    const length = srcAxis.length;
+    if (!length || !across.length) return;
+    const reach = forward ? along(vertical ? a.r2 + 1 : a.c2 + 1, vertical ? t.r2 : t.c2) : along(vertical ? t.r1 : t.c1, vertical ? a.r1 - 1 : a.c1 - 1).reverse();
+    for (const lineAt of across) {
+      const seq = srcAxis.map((p) => s.cells[vertical ? cellAddress(p, lineAt) : cellAddress(lineAt, p)]);
       const numbers = seq.every((c) => c && c.f === undefined && typeof c.v === "number") ? (seq.map((c) => c!.v) as number[]) : null;
       const step = !merged && numbers && numbers.length >= 2 ? (numbers[numbers.length - 1]! - numbers[0]!) / (numbers.length - 1) : null;
       const text = !merged && length === 1 && typeof seq[0]?.v === "string" ? /^(.*?)(\d+)$/.exec(seq[0].v) : null;
-      for (let k = from; k <= to; k++) {
+      reach.forEach((p, m) => {
+        const k = forward ? length + m : -(m + 1);
         const idx = ((k % length) + length) % length;
         const src = seq[idx];
-        const at = vertical ? cellAddress(a.r1 + k, a.c1 + line) : cellAddress(a.r1 + line, a.c1 + k);
-        pairs.push(vertical ? [a.r1 + k, a.c1 + line, a.r1 + idx, a.c1 + line] : [a.r1 + line, a.c1 + k, a.r1 + line, a.c1 + idx]);
+        const origin = srcAxis[idx]!;
+        const at = vertical ? cellAddress(p, lineAt) : cellAddress(lineAt, p);
+        pairs.push(vertical ? [p, lineAt, origin, lineAt] : [lineAt, p, lineAt, origin]);
         if (!src) writes[at] = null;
         else if (step !== null && numbers) writes[at] = { ...src, v: Number((numbers[0]! + step * k).toPrecision(15)) };
         else if (text) writes[at] = { ...src, v: text[1]! + String(Number(text[2]) + k).padStart(text[2]!.length, "0") };
-        else if (src.f !== undefined) writes[at] = { ...src, f: shiftFormula(src.f, vertical ? k - idx : 0, vertical ? 0 : k - idx) };
+        else if (src.f !== undefined) writes[at] = { ...src, f: shiftFormula(src.f, vertical ? p - origin : 0, vertical ? 0 : p - origin) };
         else writes[at] = src;
-      }
+      });
     }
     const copies = filledMerges(s, a, filled, vertical, length).map((m): SheetOp => ({ type: "add_merge", sheet: s.id, range: rangeAddress(m) }));
-    this.commit([{ type: "set_cells", sheet: s.id, cells: writes }, ...copies, ...fillValidationOps(s, filled, pairs)], { vet: { action: "fill", sheet: s.id, bounds: filled } });
+    this.commit([{ type: "set_cells", sheet: s.id, cells: writes }, ...copies, ...fillValidationOps(s, visibleBounds(s, filled), pairs)], { vet: { action: "fill", sheet: s.id, bounds: filled } });
   }
 
   /**
@@ -3203,7 +3327,8 @@ export class SheetSession {
     const s = this.sheet(sheet);
     this.#permit(s, "sort");
     const b = this.bounds(range);
-    this.commit([{ type: "set_cells", sheet: s.id, cells: this.#sorted(s, b, options) }], { vet: { action: "sort", whole: true, samePlace: true, sheet: s.id, bounds: b } });
+    // Rows that are hidden (by hand or by a filter) stay where they are: only the rows that show are put in order, among themselves.
+    this.commit([{ type: "set_cells", sheet: s.id, cells: this.#sorted(s, b, options, (row) => rowHidden(s, row)) }], { vet: { action: "sort", whole: true, samePlace: true, sheet: s.id, bounds: b } });
   }
 
   /** What the sort of one cell looks at: its value and the colours and icon it shows (conditional formats count). */
@@ -3220,7 +3345,7 @@ export class SheetSession {
   }
 
   /** The cells of a range with its rows in sorted order. */
-  #sorted(s: Sheet, b: Bounds, options: { by?: number; descending?: boolean; header?: boolean; levels?: RangeSortLevel[] }): Record<string, Cell | null> {
+  #sorted(s: Sheet, b: Bounds, options: { by?: number; descending?: boolean; header?: boolean; levels?: RangeSortLevel[] }, fixed: (row: number) => boolean = () => false): Record<string, Cell | null> {
     const levels = options.levels ?? [{ column: options.by ?? 1, ...(options.descending ? { descending: true as const } : {}) }];
     if (!levels.length) throw new PliError("invalid_operation", "A sort needs at least one level");
     const keys: SortKey[] = levels.map((l) => {
@@ -3232,7 +3357,10 @@ export class SheetSession {
     if (mergedRanges(s).some((m) => overlaps(m, b))) throw new PliError("invalid_operation", "Cells that are merged can't be sorted; unmerge them first");
     const first = options.header ? b.r1 + 1 : b.r1;
     const rows: { r: number; cells: Map<number, SortCell> }[] = [];
+    const slots: number[] = [];
     for (let r = first; r <= b.r2; r++) {
+      if (fixed(r)) continue;
+      slots.push(r);
       const cells = new Map<number, SortCell>();
       for (const k of keys) if (!cells.has(k.col)) cells.set(k.col, this.#sortCell(s, r, k.col));
       rows.push({ r, cells });
@@ -3240,7 +3368,7 @@ export class SheetSession {
     const sorted = [...rows].sort((x, y) => compareRows(keys, (k) => x.cells.get(k.col)!, (k) => y.cells.get(k.col)!) || x.r - y.r);
     const cells: Record<string, Cell | null> = {};
     sorted.forEach((row, i) => {
-      const to = first + i;
+      const to = slots[i]!;
       for (let c = b.c1; c <= b.c2; c++) {
         const cell = s.cells[cellAddress(row.r, c)];
         cells[cellAddress(to, c)] = cell ? (cell.f !== undefined ? { ...cell, f: shiftFormula(cell.f, to - row.r, 0) } : cell) : null;
@@ -3704,13 +3832,37 @@ export class SheetSession {
     return (row) => checks.some((c) => row >= c.top && row <= c.bottom && !c.test(this.#filterCell(s, row, c.col)));
   }
 
+  /**
+   * Which rows a filter's lists count for one column: the rows that show, and the rows that only this column's own filter hides
+   * (so a value that is unticked keeps its count and can be ticked again). A row hidden by hand, or by the filters on other
+   * columns, doesn't count, so the lists and their counts describe what a person can see.
+   */
+  #listed(s: Sheet, top: number, bottom: number, of: { filter: SheetFilter; column: number } | { table: Table; name: string }): (row: number) => boolean {
+    const hiddenHere = hiddenIndexes(s, "row").some((r) => r >= top && r <= bottom);
+    if (!hiddenHere) return () => true;
+    let all: (row: number) => boolean;
+    let others: (row: number) => boolean;
+    if ("filter" in of) {
+      const { [colName(of.column)]: _own, ...rest } = of.filter.columns ?? {};
+      all = this.#filterPlan(s, of.filter, []);
+      others = this.#filterPlan(s, { ...of.filter, columns: rest }, []);
+    } else {
+      const { [of.name]: _own, ...rest } = of.table.filters ?? {};
+      all = this.#filterPlan(s, undefined, [of.table]);
+      others = this.#filterPlan(s, undefined, [{ ...of.table, filters: rest }]);
+    }
+    return (row) => !rowHidden(s, row) || (!others(row) && all(row));
+  }
+
   /** The different values in a filtered column below the heading, as the cells show them, with how many rows have each. */
   filterValues(sheet: string, column: number): { value: string; count: number }[] {
     const s = this.sheet(sheet);
     if (!s.filter) return [];
     const r = parseRange(s.filter.range)!;
     const counts = new Map<string, number>();
+    const listed = this.#listed(s, r.r1 + 1, r.r2, { filter: s.filter, column });
     for (let row = r.r1 + 1; row <= r.r2; row++) {
+      if (!listed(row)) continue;
       const t = this.shownText(s.id, row, column);
       counts.set(t, (counts.get(t) ?? 0) + 1);
     }
@@ -3726,7 +3878,7 @@ export class SheetSession {
     const s = this.sheet(sheet);
     if (!s.filter) return null;
     const r = parseRange(s.filter.range)!;
-    return this.#dateTreeIn(s, column, r.r1 + 1, r.r2, s.filter.columns?.[colName(column)]);
+    return this.#dateTreeIn(s, column, r.r1 + 1, r.r2, s.filter.columns?.[colName(column)], this.#listed(s, r.r1 + 1, r.r2, { filter: s.filter, column }));
   }
 
   /** The same for a column of a table. */
@@ -3736,17 +3888,22 @@ export class SheetSession {
     const name = this.columnOf(entry, column);
     const at = tableColumns(entry.sheet, entry.bounds, entry.table).indexOf(name);
     const [top, bottom] = dataRows(entry.table, entry.bounds);
-    return this.#dateTreeIn(entry.sheet, entry.bounds.c1 + at, top, bottom, entry.table.filters?.[name]);
+    return this.#dateTreeIn(entry.sheet, entry.bounds.c1 + at, top, bottom, entry.table.filters?.[name], this.#listed(entry.sheet, top, bottom, { table: entry.table, name }));
   }
 
-  #dateTreeIn(s: Sheet, col: number, top: number, bottom: number, criterion: FilterCriterion | undefined): DateTree | null {
+  #dateTreeIn(s: Sheet, col: number, top: number, bottom: number, criterion: FilterCriterion | undefined, listed: (row: number) => boolean = () => true): DateTree | null {
     const cells: FilterCell[] = [];
-    for (let row = top; row <= bottom; row++) cells.push(this.#filterCell(s, row, col));
+    const counted: FilterCell[] = [];
+    for (let row = top; row <= bottom; row++) {
+      const cell = this.#filterCell(s, row, col);
+      cells.push(cell);
+      if (listed(row)) counted.push(cell);
+    }
     if (!cells.some((c) => c.date)) return null;
     const passes = criterion === undefined ? () => true : criterionTest(criterion, cells, Math.floor(this.calculator.now()));
-    const nodes = buildDateTree(cells.filter((c) => c.date).map((cell) => ({ value: cell.value as number, text: cell.text, cell })), (d) => passes(d.cell));
+    const nodes = buildDateTree(counted.filter((c) => c.date).map((cell) => ({ value: cell.value as number, text: cell.text, cell })), (d) => passes(d.cell));
     const others = new Map<string, { count: number; selected: boolean }>();
-    for (const c of cells) {
+    for (const c of counted) {
       if (c.date) continue;
       const o = others.get(c.text) ?? { count: 0, selected: passes(c) };
       o.count++;
@@ -3822,6 +3979,33 @@ export class SheetSession {
   setRowHeight(sheet: string, row: number, height: number | null): void {
     this.commit([{ type: "set_size", sheet: this.sheet(sheet).id, axis: "row", index: row, size: height }]);
   }
+  /**
+   * Hides the rows `from` to `to` (or shows them again with `hidden: false`), as Excel's Hide and Unhide do. Rows that are hidden
+   * keep their data, and the commands that work on a selection leave them alone. One undo step; up to 10,000 rows at once.
+   */
+  setRowsHidden(sheet: string, from: number, to: number, hidden = true): void {
+    this.commit(this.#hideOps(sheet, "row", from, to, hidden));
+  }
+
+  /** The same for the columns `from` to `to` (numbers, 1 is A). */
+  setColumnsHidden(sheet: string, from: number, to: number, hidden = true): void {
+    this.commit(this.#hideOps(sheet, "col", from, to, hidden));
+  }
+
+  #hideOps(sheet: string, axis: "row" | "col", from: number, to: number, hidden: boolean): SheetOp[] {
+    const s = this.sheet(sheet);
+    const max = axis === "row" ? MAX_ROWS : MAX_COLS;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to > max || to < from) throw new PliError("out_of_range", `That isn't a range of ${axis === "row" ? "rows" : "columns"}`);
+    if (to - from + 1 > 10_000) throw new PliError("out_of_range", `Hide or show up to 10,000 ${axis === "row" ? "rows" : "columns"} at a time`);
+    const ops: SheetOp[] = [];
+    for (let i = from; i <= to; i++) {
+      const now = axis === "row" ? rowHidden(s, i) : colHidden(s, i);
+      if (hidden && !now) ops.push({ type: "set_size", sheet: s.id, axis, index: i, hidden: true });
+      else if (!hidden && now) ops.push({ type: "set_size", sheet: s.id, axis, index: i, hidden: null });
+    }
+    return ops;
+  }
+
   setFrozen(sheet: string, rows: number, cols: number): void {
     this.commit([{ type: "set_frozen", sheet: this.sheet(sheet).id, rows, cols }]);
   }
@@ -4854,7 +5038,9 @@ export class SheetSession {
     const at = tableColumns(entry.sheet, entry.bounds, entry.table).indexOf(this.columnOf(entry, column));
     const [top, bottom] = dataRows(entry.table, entry.bounds);
     const counts = new Map<string, number>();
+    const listed = this.#listed(entry.sheet, top, bottom, { table: entry.table, name: this.columnOf(entry, column) });
     for (let row = top; row <= bottom; row++) {
+      if (!listed(row)) continue;
       const t = this.shownText(entry.sheet.id, row, entry.bounds.c1 + at);
       counts.set(t, (counts.get(t) ?? 0) + 1);
     }
@@ -4950,7 +5136,9 @@ export class SheetSession {
     const names = tableColumns(s, b, entry.table);
     const clean = cleanSortLevels(levels.map((l) => ({ ...l, column: this.columnOf(entry, l.column) })));
     const [top, bottom] = dataRows(entry.table, b);
-    const cells = this.#sorted(s, { ...b, r1: top, r2: bottom }, { levels: clean.map((l): RangeSortLevel => ({ column: names.indexOf(l.column) + 1, ...(l.descending ? { descending: true as const } : {}), ...(l.by ? { by: l.by } : {}), ...(l.color !== undefined ? { color: l.color } : {}), ...(l.icon !== undefined ? { icon: l.icon } : {}) })) });
+    // Rows hidden by hand stay where they are; the ones a filter hides are sorted with the rest and hidden again after.
+    const byFilter = this.#filterPlan(s, undefined, [entry.table]);
+    const cells = this.#sorted(s, { ...b, r1: top, r2: bottom }, { levels: clean.map((l): RangeSortLevel => ({ column: names.indexOf(l.column) + 1, ...(l.descending ? { descending: true as const } : {}), ...(l.by ? { by: l.by } : {}), ...(l.color !== undefined ? { color: l.color } : {}), ...(l.icon !== undefined ? { icon: l.icon } : {}) })) }, (row) => rowHidden(s, row) && !byFilter(row));
     this.commit([
       { type: "set_cells", sheet: s.id, cells },
       { type: "update_table", sheet: s.id, table: { ...entry.table, sort: tableSortOf(clean)! } },
@@ -5527,7 +5715,7 @@ export class SheetSession {
     const pos = parseCell(address);
     if (!pos) throw new PliError("out_of_range", `"${address}" is not a cell address`);
     if (!s.validations?.length) return null;
-    const parsed = typeof input === "string" ? cellFromInput(input) : input === null ? null : { v: input };
+    const parsed = typeof input === "string" ? cellFromInput(input, s.cells[cellAddress(pos.row, pos.col)]?.fmt) : input === null ? null : { v: input };
     return this.#refusal(s, pos.row, pos.col, parsed, merge(s.cells[cellAddress(pos.row, pos.col)], parsed));
   }
 
@@ -5657,7 +5845,10 @@ export class SheetSession {
         if (left > 0) wasInvalid.set(value, left - 1);
         return left > 0;
       }
-      if (ctx.from && from) return this.#invalidAt(from, row - ctx.from.dRow, col - ctx.from.dCol) !== null;
+      if (ctx.from && from) {
+        const at = ctx.from.at?.(row, col) ?? { row: row - ctx.from.dRow, col: col - ctx.from.dCol };
+        return this.#invalidAt(from, at.row, at.col) !== null;
+      }
       return false;
     };
     const problems = pasteProblems(state, this.#options, before.id, ctx.bounds, area > 20_000 ? written : null, skip);
@@ -5691,14 +5882,19 @@ export class SheetSession {
     const b = this.bounds(from.range);
     const origin = parseCell(to.at);
     if (!origin) throw new PliError("out_of_range", `"${to.at}" is not a cell address`);
-    const dRow = origin.row - b.r1;
-    const dCol = origin.col - b.c1;
-    if (b.r2 + dRow > MAX_ROWS || b.c2 + dCol > MAX_COLS) throw new PliError("out_of_range", "That doesn't fit on the sheet");
+    if (b.r2 + origin.row - b.r1 > MAX_ROWS || b.c2 + origin.col - b.c1 > MAX_COLS) throw new PliError("out_of_range", "That doesn't fit on the sheet");
+    // Hidden rows and columns are neither copied nor written: the cells that show go to the rows and columns that show.
+    const rowsFrom = visibleList(src, "row", b.r1, b.r2);
+    const colsFrom = visibleList(src, "col", b.c1, b.c2);
+    if (!rowsFrom.length || !colsFrom.length) return;
+    const rowsTo = landing(dst, "row", origin.row, rowsFrom.length);
+    const colsTo = landing(dst, "col", origin.col, colsFrom.length);
+    if (!rowsTo || !colsTo) throw new PliError("out_of_range", "That doesn't fit on the sheet");
     const cells: Record<string, Cell | null> = {};
-    for (let r = b.r1; r <= b.r2; r++)
-      for (let c = b.c1; c <= b.c2; c++) {
+    rowsFrom.forEach((r, i) =>
+      colsFrom.forEach((c, j) => {
         const cell = src.cells[cellAddress(r, c)];
-        const target = cellAddress(r + dRow, c + dCol);
+        const target = cellAddress(rowsTo[i]!, colsTo[j]!);
         const old = dst.cells[target];
         const v = cell && (cell.v !== undefined || cell.f !== undefined || cell.e !== undefined) ? this.calculator.value(src.id, cellAddress(r, c)) : null;
         let next: Cell | null = null;
@@ -5706,8 +5902,9 @@ export class SheetSession {
         else if (v !== null) next = { v: v as number | string | boolean, ...(cell?.fmt && !old?.fmt ? { fmt: cell.fmt } : {}) };
         checkAgainstControl(old?.control, next);
         cells[target] = merge(old, next);
-      }
-    this.commit(this.#withTables(dst, cells), { vet: { action: "paste", sheet: dst.id, bounds: { r1: b.r1 + dRow, c1: b.c1 + dCol, r2: b.r2 + dRow, c2: b.c2 + dCol } } });
+      }),
+    );
+    this.commit(this.#withTables(dst, cells), { vet: { action: "paste", sheet: dst.id, bounds: { r1: rowsTo[0]!, c1: colsTo[0]!, r2: rowsTo[rowsTo.length - 1]!, c2: colsTo[colsTo.length - 1]! } } });
   }
 
   // ---- lists with several choices in a cell ----

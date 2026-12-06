@@ -78,9 +78,10 @@ function without(r: Bounds, cut: Bounds): Bounds[] {
 }
 
 /** The operations that give the cells a fill writes the validation of the cells they copy. Empty when no rule is involved. */
-export function fillValidationOps(sheet: Sheet, filled: Bounds, pairs: readonly FillPair[]): SheetOp[] {
+export function fillValidationOps(sheet: Sheet, filled: Bounds | readonly Bounds[], pairs: readonly FillPair[]): SheetOp[] {
   const rules = sheet.validations;
   if (!rules?.length || !pairs.length) return [];
+  const cuts: readonly Bounds[] = Array.isArray(filled) ? filled : [filled as Bounds];
   const rects = new Map<string, Bounds[]>(rules.map((r) => [r.id, ruleBounds(r.ranges)]));
   const first = (r: number, c: number): Validation | undefined => rules.find((rule) => covers(rects.get(rule.id)!, r, c));
   const inherits = new Map<string, [number, number][]>();
@@ -97,7 +98,7 @@ export function fillValidationOps(sheet: Sheet, filled: Bounds, pairs: readonly 
     const loses = pairs.some(([r, c]) => covers(mine, r, c) && !getsKeys.has(`${r}:${c}`));
     const gains = gets.some(([r, c]) => !covers(mine, r, c));
     if (!loses && !gains) continue;
-    const kept = mine.flatMap((b) => without(b, filled));
+    const kept = mine.flatMap((b) => cuts.reduce<Bounds[]>((parts, cut) => parts.flatMap((p) => without(p, cut)), [b]));
     const all = joined([...kept, ...rectangles(gets)]);
     if (!all.length) {
       ops.push({ type: "delete_validation", sheet: sheet.id, id: rule.id });

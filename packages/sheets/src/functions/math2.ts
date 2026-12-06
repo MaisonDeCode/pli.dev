@@ -1,6 +1,8 @@
 import { arrayOf, DIV0, isError, NA, NUM, toNumber, toText, VALUE, type ErrorValue, type Value } from "../values";
 import { erf, erfc, lnGamma } from "./special";
-import { eachValue, isRef, numbersIn, scalar, simple, toGrid } from "./helpers";
+import { clip, depend, eachValue, isRef, numbersIn, scalar, simple, toGrid } from "./helpers";
+
+const NESTED_TOTAL = /(^|[^A-Za-z0-9_.])(SUBTOTAL|AGGREGATE)\s*\(/i;
 import type { Arg, Ctx, FunctionDef } from "./types";
 
 type Table = Record<string, FunctionDef>;
@@ -384,6 +386,8 @@ export const math2: Table = {
       if (isError(opt)) return opt;
       if (f < 1 || f > 19 || opt < 0 || opt > 7) return VALUE;
       const skipErrors = opt === 2 || opt === 3 || opt === 6 || opt === 7;
+      const hideRows = opt === 1 || opt === 3 || opt === 5 || opt === 7;
+      const skipNested = opt <= 3;
       const rest = args.slice(2) as Arg[];
       const needsK = f >= 14;
       const kArg = needsK ? rest[rest.length - 1] : undefined;
@@ -397,7 +401,24 @@ export const math2: Table = {
             if (!skipErrors) bad ??= v;
           } else if (typeof v === "number") xs.push(v);
         };
-        if (isRef(a) || (typeof a === "object" && a !== null && "array" in a)) eachValue(a, ctx, (v) => { take(v); if (v !== null && !(isError(v) && skipErrors)) count++; });
+        const each = (v: Value) => {
+          take(v);
+          if (v !== null && !(isError(v) && skipErrors)) count++;
+        };
+        if (isRef(a) && (hideRows || skipNested)) {
+          // Options 1, 3, 5 and 7 leave out cells in hidden rows (a filter hides rows too); 0 to 3 leave out cells that are a SUBTOTAL or AGGREGATE themselves.
+          depend(a, ctx);
+          const r = clip(a, ctx);
+          if (r)
+            ctx.host.eachCell(a.sheet, r, (row, col, v) => {
+              if (hideRows && ctx.host.rowHidden(a.sheet, row, false)) return;
+              if (skipNested) {
+                const text = ctx.host.formulaText(a.sheet, row, col);
+                if (text !== undefined && NESTED_TOTAL.test(text)) return;
+              }
+              each(v);
+            });
+        } else if (isRef(a) || (typeof a === "object" && a !== null && "array" in a)) eachValue(a, ctx, each);
         else {
           const v = scalar(a, ctx);
           take(v);

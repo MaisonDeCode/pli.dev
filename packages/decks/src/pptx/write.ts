@@ -1,7 +1,7 @@
 import { isOfficeFont, officeSubstitute } from "@pli.dev/core";
 import { LIGHT_THEME, buildMaster } from "../build";
 import { isSymbolFont, mapFonts } from "../fonts";
-import type { ChartElement, CustomGeometry, Deck, Element, GroupElement, ImageElement, Layout, LayoutKind, LevelStyle, Master, Paragraph, Placeholder, ShapeElement, Slide, TableCell, TableElement, TextBody, Theme, Transition } from "../model";
+import type { VideoElement, ChartElement, CustomGeometry, Deck, Element, GroupElement, ImageElement, Layout, LayoutKind, LevelStyle, Master, Paragraph, Placeholder, ShapeElement, Slide, TableCell, TableElement, TextBody, Theme, Transition } from "../model";
 import { THEME_SLOTS } from "../model";
 import { matchPlaceholder } from "../resolve";
 import {
@@ -27,7 +27,8 @@ import {
 import { CT, OpcPackage, Part, REL, XML_DECL, xmlEscape } from "./opc";
 import { addChartParts, CHART_URI } from "./chartxml";
 import { addCommentParts, slideHasThreads, type SlideForComments } from "./comments";
-import { timingXml, type TimingTarget } from "./timing";
+import { mediaTimingXml, timingXml, type TimingTarget } from "./timing";
+import { parseVideoUrl, placeholderPoster, videoLabel } from "../video";
 
 export type { PptxOptions } from "./emit";
 
@@ -294,6 +295,56 @@ function imageXml(el: ImageElement, env: Env): string {
   return tag("p:pic", {}, nv + blipFillXml("p", blip, el.crop, false) + tag("p:spPr", {}, spPr));
 }
 
+const VIDEO_TYPES: Record<string, string> = { mp4: "video/mp4", m4v: "video/x-m4v", webm: "video/webm", ogv: "video/ogg", mov: "video/quicktime" };
+const P14_NS = "http://schemas.microsoft.com/office/powerpoint/2010/main";
+const MEDIA_EXT_URI = "{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}";
+
+/**
+ * A video as PowerPoint writes an online one: a picture (the poster) whose `nvPr` holds `a:videoFile`, linked to the
+ * address of the video, with a click action that plays it. A video file on the web also gets the `p14:media` link that
+ * PowerPoint 2010 and later read. The poster is the element's own picture when it has one stored in the deck, else the placeholder.
+ */
+function videoXml(el: VideoElement, env: Env): string {
+  const address = videoPackageAddress(el);
+  const poster = el.poster?.startsWith("data:") ? el.poster : placeholderPoster();
+  const blip = blipXml(env, poster) ?? blipXml(env, placeholderPoster());
+  if (!blip) return "";
+  const id = env.nextId++;
+  const up = inheritsFrom(el, env);
+  let spPr = xfrmXml("a:xfrm", el, frameOf(el, up, env));
+  spPr += geometryXml("rect", undefined);
+  spPr += lineXml(el.line, "a:ln", false);
+  spPr += effectXml(el.shadow);
+  const props = { id, name: nameOf(el, id, "Video"), descr: videoLabel(el), hidden: el.hidden ? true : undefined };
+  const cnv = tag("p:cNvPr", props, tag("a:hlinkClick", { "r:id": "", action: "ppaction://media" }));
+  let media = "";
+  if (address) {
+    const file = el.provider === "file";
+    const ext = file ? /\.([a-z0-9]+)$/i.exec(new URL(address).pathname)?.[1]?.toLowerCase() : undefined;
+    const rid = env.part.relate(REL.video, address, true);
+    media = tag("a:videoFile", { "r:link": rid, contentType: file && ext ? VIDEO_TYPES[ext] : undefined });
+    if (file) {
+      const mid = env.part.relate(REL.media, address, true);
+      media += tag("p:extLst", {}, tag("p:ext", { uri: MEDIA_EXT_URI }, `<p14:media xmlns:p14="${P14_NS}" r:link="${mid}"/>`));
+    }
+  }
+  const nv = tag("p:nvPicPr", {}, cnv + tag("p:cNvPicPr", {}, tag("a:picLocks", { noChangeAspect: true })) + tag("p:nvPr", {}, media));
+  return tag("p:pic", {}, nv + blipFillXml("p", blip, undefined, false) + tag("p:spPr", {}, spPr));
+}
+
+/** The address PowerPoint keeps for an online video: the embed address it plays from (a file keeps its own address). */
+export function videoPackageAddress(el: Pick<VideoElement, "provider" | "url" | "start">): string | undefined {
+  const parsed = parseVideoUrl(el.url);
+  if (!parsed || parsed.provider !== el.provider) return undefined;
+  const start = el.start ?? parsed.start;
+  if (parsed.provider === "youtube") return `https://www.youtube.com/embed/${parsed.id}?feature=oembed${start ? `&start=${Math.floor(start)}` : ""}`;
+  if (parsed.provider === "vimeo") {
+    const hash = /^https:\/\/vimeo\.com\/\d+\/([A-Za-z0-9]+)$/.exec(parsed.url)?.[1];
+    return `https://player.vimeo.com/video/${parsed.id}${hash ? `?h=${hash}` : ""}`;
+  }
+  return parsed.url;
+}
+
 const ANCHOR = { top: "t", middle: "ctr", bottom: "b" } as const;
 
 function tableXml(el: TableElement, env: Env): string {
@@ -394,6 +445,8 @@ function elementBody(el: Element, env: Env): string {
       return shapeXml(el, env);
     case "image":
       return imageXml(el, env);
+    case "video":
+      return videoXml(el, env);
     case "table":
       return tableXml(el, env);
     case "chart":
@@ -814,7 +867,7 @@ function layoutXml(layout: Layout, env: Env): string {
 
 function slideXml(slide: Slide, env: Env): string {
   const bg = backgroundXml(slide.background, env);
-  if (slide.animations?.length && !env.ids) env.ids = new Map();
+  if ((slide.animations?.length || slide.elements.some((e) => e.type === "video")) && !env.ids) env.ids = new Map();
   const tree = spTreeXml(slide.elements, env);
   return (
     `<p:sld ${NS_ALL}${attrs({ show: slide.skipped ? false : undefined, showMasterSp: slide.showMasterElements === false ? false : undefined })}>` +
@@ -843,5 +896,9 @@ function timingOf(slide: Slide, env: Env): string {
     }
     targets.set(el.id, { spid, bld, animBg });
   }
-  return timingXml(slide, targets, env.size);
+  const timing = timingXml(slide, targets, env.size);
+  if (timing) return timing;
+  // a slide with videos and no animations plays each video on a click, as PowerPoint writes it
+  const videos = slide.elements.filter((e) => e.type === "video").map((e) => env.ids!.get(e.id)).filter((n): n is number => n !== undefined);
+  return mediaTimingXml(videos);
 }

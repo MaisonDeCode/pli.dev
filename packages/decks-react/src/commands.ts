@@ -151,11 +151,11 @@ export function setLine(c: CommandContext, patch: Partial<Line> | null): void {
   }
   const ids = c.ids.filter((id) => {
     const t = c.session.element(c.owner, id).type;
-    return t === "shape" || t === "image";
+    return t === "shape" || t === "image" || t === "video";
   });
   if (ids.length === 0) return;
   c.session.updateElements(c.owner, ids, (e) => {
-    if (e.type !== "shape" && e.type !== "image") return e;
+    if (e.type !== "shape" && e.type !== "image" && e.type !== "video") return e;
     if (patch === null) return { ...e, line: null };
     const base: Line = e.line ?? { width: 1, color: { theme: "dk1" } };
     // a width of 0 would hide the line: a zero weight asks for no line
@@ -164,7 +164,7 @@ export function setLine(c: CommandContext, patch: Partial<Line> | null): void {
 }
 
 export function setShadow(c: CommandContext, on: boolean): void {
-  c.session.updateElements(c.owner, c.ids.filter((id) => ["shape", "image"].includes(c.session.element(c.owner, id).type)), (e) => (e.type === "shape" || e.type === "image" ? { ...e, shadow: on ? { color: "#00000055", blur: 6, dx: 3, dy: 3 } : null } : e));
+  c.session.updateElements(c.owner, c.ids.filter((id) => ["shape", "image", "video"].includes(c.session.element(c.owner, id).type)), (e) => (e.type === "shape" || e.type === "image" || e.type === "video" ? { ...e, shadow: on ? { color: "#00000055", blur: 6, dx: 3, dy: 3 } : null } : e));
 }
 
 export function setAlt(c: CommandContext, alt: string): void {

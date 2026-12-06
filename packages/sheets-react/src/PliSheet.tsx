@@ -7,8 +7,15 @@ import {
   MAX_COLS,
   MAX_ROWS,
   acceptSuggestion,
+  autoSumFormula,
+  entryKeyboard,
+  insertTyped,
+  caretAfter,
+  numericEntry,
+  startFormula,
   activeCell,
   advance,
+  cellHidden,
   assistFormula,
   caret,
   cellAddress,
@@ -69,6 +76,8 @@ import {
 } from "@pli.dev/sheets";
 import { Grid, type CopiedRange, type EditState, type GridActions } from "./Grid";
 import { pointStep, type PointState } from "./pointing";
+import { shownHiding, shownSelection } from "./hiding";
+import { hiddenIndexes, selectionStatistics, visibleBounds } from "@pli.dev/sheets";
 import { ChoiceMenu, ContextMenu, DropdownDialog, FilterMenu } from "./menus";
 import { CHART_RESET, ChartDialog } from "./ChartDialog";
 import { FindBar, useFind } from "./FindBar";
@@ -109,13 +118,15 @@ import { FormatIcons } from "./toolbarIcons";
 import { hasPicker, type ChipKind } from "./chips";
 import { FontSizeBox } from "./FontSizeBox";
 import { FormulaAssistView } from "./FormulaAssist";
+import { TouchEditBar, useBarHeight, useCoarsePointer, useViewBox, type TouchBarTools } from "./TouchEditBar";
 import { useSheetRevision } from "./hooks";
 import { CollabIcons } from "@pli.dev/react";
 import { PeopleBar, peerMarks, peersBySheet, publishPresence, useSheetCollab, type CommentsProp, type SyncProp } from "./collab";
 import { CommentsPanel, ThreadHover, threadMarks, useThreads } from "./comments";
 import type { AutoSaveOptions, CollabRoom, NamedVersion, PliUser, Users, VersionHistory, VersionStorage } from "@pli.dev/core";
 import type { CellAnchor } from "@pli.dev/sheets";
-import { stepDecimals } from "./numberformat";
+import { presetFor, sameFormat, stepDecimals } from "./numberformat";
+import { NumberFormatDialog } from "./NumberFormatDialog";
 
 export interface PliSheetProps {
   session: SheetSession;
@@ -158,6 +169,14 @@ export interface PliSheetProps {
   toolbar?: boolean;
   /** Show the name box and formula bar (default true). */
   formulaBar?: boolean;
+  /**
+   * The row of keys that sits on top of the on-screen keyboard while a cell is typed into: symbols, caret left and right, Tab, cancel,
+   * accept, AutoSum and the list of functions. `"auto"` (default) shows it on phones and tablets (a finger is the main pointer, or one
+   * has just touched the grid) and never with a mouse; `true` always shows it while typing; `false` never does.
+   */
+  touchBar?: boolean | "auto";
+  /** Your own keys in place of the standard row of the touch bar. It stays on top of the keyboard and its keys don't take focus; `tools` types, moves the caret and finishes the entry. */
+  renderTouchBar?: (tools: TouchBarTools) => ReactNode;
   /** Show the sheet tabs (default true). */
   tabs?: boolean;
   /** Show the sum, average and count of the selection (default true). */
@@ -333,7 +352,7 @@ export function PliSheet(props: PliSheetProps) {
   );
 }
 
-function PliSheetView({ session, remoteImages: remoteImagesProp = false, validatePaste, externalLists, readOnly: readOnlyProp = false, toolbar = true, formulaBar = true, tabs = true, statusBar = true, menu = true, onDownload: onDownloadProp, onPrint, browserPrint = false, actions, startActions, endActions, theme, extraMenus, menuLabels, filePicker, history: historyProp, versions, autoSaveVersions, chips, className, author, user, pivotData, spellDictionary, spellWords, onSpellAddWord, room, users, comments, sync }: PliSheetProps) {
+function PliSheetView({ session, remoteImages: remoteImagesProp = false, validatePaste, externalLists, readOnly: readOnlyProp = false, toolbar = true, formulaBar = true, touchBar = "auto", renderTouchBar, tabs = true, statusBar = true, menu = true, onDownload: onDownloadProp, onPrint, browserPrint = false, actions, startActions, endActions, theme, extraMenus, menuLabels, filePicker, history: historyProp, versions, autoSaveVersions, chips, className, author, user, pivotData, spellDictionary, spellWords, onSpellAddWord, room, users, comments, sync }: PliSheetProps) {
   const collab = useSheetCollab(session, { room, users, comments, sync });
   const commentClient = collab.comments;
   // An older version being looked at: nothing in the real workbook can be changed meanwhile.
@@ -379,7 +398,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   const [sheetId, setSheetId] = useState(firstShown);
   const sheet = sheets.find((s) => s.id === sheetId && !s.hidden) ?? sheets.find((s) => !s.hidden) ?? sheets[0]!;
   const [selections, setSelections] = useState<Record<string, GridSelection>>({});
-  const selection = selections[sheet.id] ?? caret({ row: 1, col: 1 });
+  const selection = useMemo(() => shownSelection(sheet, selections[sheet.id] ?? caret({ row: 1, col: 1 })), [sheet, selections]);
   const setSelection = useCallback((s: GridSelection) => setSelections((all) => ({ ...all, [sheet.id]: s })), [sheet.id]);
   const [edit, setEdit] = useState<EditState | null>(null);
   const [copied, setCopied] = useState<CopiedRange | null>(null);
@@ -490,6 +509,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   /** View > Page break preview: the print ranges and pages drawn on the sheet, with breaks that can be dragged. */
   const [pagePreview, setPagePreview] = useState(false);
   const [linkDialog, setLinkDialog] = useState(false);
+  const [formatDialog, setFormatDialog] = useState(false);
   const [noteDialog, setNoteDialog] = useState(false);
   const [borderLine, setBorderLine] = useState<Border>({ style: "thin" });
   const importInput = useRef<HTMLInputElement>(null);
@@ -596,7 +616,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     for (let i = 0; i < 20000; i++) {
       const f = activeCell(at);
       if (selectableIn(home, f.row, f.col)) return at;
-      const next = advance(at, move);
+      const next = advance(at, move, home);
       const g = activeCell(next);
       if (g.row === f.row && g.col === f.col) break;
       at = next;
@@ -639,8 +659,13 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
       } else throw e;
     }
   };
-  /** Runs an edit on every selected rectangle, as one undo step. */
-  const eachRange = (fn: (address: string) => void) => attempt(() => session.batch(() => workRanges.forEach((b) => fn(rangeAddress(b)))));
+  /** Runs an edit on every selected rectangle, as one undo step. Hidden rows and columns (and the rows a filter view hides) are left out, so only what shows is changed; a selection of hidden cells alone changes nothing. */
+  const eachRange = (fn: (address: string) => void) => attempt(() => session.batch(() => {
+    const hiding = shownHiding(sheet, sortedPreview ? null : viewRows);
+    workRanges.forEach((b) => visibleBounds(hiding, b).forEach((v) => fn(rangeAddress(v))));
+  }));
+  /** The same, whole: merging joins cells across hidden rows and columns too. */
+  const eachWholeRange = (fn: (address: string) => void) => attempt(() => session.batch(() => workRanges.forEach((b) => fn(rangeAddress(b)))));
 
   const commit = useCallback(
     (move: Direction | null) => {
@@ -667,7 +692,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
       if (move && edit.sheet !== sheet.id) setSheetId(edit.sheet);
       if (move) {
         const homeSheet = session.state.sheets.find((x) => x.id === edit.sheet) ?? sheet;
-        setSelections((all) => ({ ...all, [edit.sheet]: nextSelectable(homeSheet, advance({ ...home, active: { row: edit.row, col: edit.col } }, move), move) }));
+        setSelections((all) => ({ ...all, [edit.sheet]: nextSelectable(homeSheet, advance({ ...home, active: { row: edit.row, col: edit.col } }, move, homeSheet), move) }));
       }
       requestAnimationFrame(() => sink.current?.focus({ preventScroll: true }));
     },
@@ -782,7 +807,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   };
   /** Moves to the next (or previous) cell with a note, round the end. */
   const stepNote = (direction: 1 | -1) => {
-    const all = session.notes(sheet.id).map((n) => parseCell(n.address)!);
+    const all = session.notes(sheet.id).map((n) => parseCell(n.address)!).filter((n) => !cellHidden(sheet, n.row, n.col));
     if (!all.length) return;
     const after = (p: { row: number; col: number }) => p.row > active.row || (p.row === active.row && p.col > active.col);
     const pick = direction > 0 ? all.find(after) ?? all[0]! : [...all].reverse().find((p) => !after(p) && !(p.row === active.row && p.col === active.col)) ?? all[all.length - 1]!;
@@ -819,6 +844,133 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     if (!readOnly) eachRange((a) => session.setFormat(sheet.id, a, f));
     sink.current?.focus({ preventScroll: true });
   };
+
+  // ---- keys above the phone keyboard ----
+  const [touchInput, setTouchInput] = useState(false);
+  const coarse = useCoarsePointer();
+  const barShown = !!edit && touchBar !== false && (touchBar === true || touchInput || coarse);
+  /** The text the list of functions was opened for: typing anything closes it again. */
+  const [functionsAt, setFunctionsAt] = useState<string | null>(null);
+  const [fullKeyboard, setFullKeyboard] = useState(false);
+  const [pickerIndex, setPickerIndex] = useState(0);
+  const entering = edit !== null;
+  useEffect(() => {
+    if (!entering) {
+      setFunctionsAt(null);
+      setFullKeyboard(false);
+    }
+  }, [entering]);
+  const pickerOpen = !!edit && functionsAt !== null && edit.text === functionsAt;
+  const entryCell = edit ? session.state.sheets.find((x) => x.id === edit.sheet)?.cells[cellAddress(edit.row, edit.col)] : undefined;
+  const keyboard = barShown && edit && !fullKeyboard ? entryKeyboard(edit.text, numericEntry(entryCell)) : "text";
+  /** The field the entry is typed in: the grid's, or the formula bar's. */
+  const entryField = () => (edit?.from === "bar" ? bar.current : sink.current);
+  /** Puts the caret where it is wanted once the text has been drawn. */
+  const placeCaret = (at: number) => {
+    setCaretAt(at);
+    requestAnimationFrame(() => {
+      const el = entryField();
+      el?.focus({ preventScroll: true });
+      el?.setSelectionRange(at, at);
+    });
+  };
+  /** Types at the caret as a key would, so the entry, the help for the formula, undo and other people's view of it follow as they do for any key. */
+  const typeInto = (text: string, back = 0) => {
+    const el = entryField();
+    if (!edit || !el) return;
+    el.focus({ preventScroll: true });
+    const from = el.selectionStart ?? el.value.length;
+    const to = el.selectionEnd ?? from;
+    const was = el.value;
+    let native = false;
+    try {
+      native = typeof document.execCommand === "function" && document.execCommand("insertText", false, text) && el.value !== was;
+    } catch {
+      native = false;
+    }
+    if (native) {
+      const at = Math.max(0, (el.selectionStart ?? el.value.length) - back);
+      if (back > 0) el.setSelectionRange(at, at);
+      setCaretAt(at);
+      return;
+    }
+    const next = insertTyped(was, from, to, text, back);
+    setEdit({ ...edit, text: next.text });
+    placeCaret(next.caret);
+  };
+  const moveEntryCaret = (step: -1 | 1) => {
+    const el = entryField();
+    if (!edit || !el) return;
+    el.focus({ preventScroll: true });
+    const at = caretAfter(el.value, el.selectionStart ?? 0, el.selectionEnd ?? el.selectionStart ?? 0, step);
+    el.setSelectionRange(at, at);
+    setCaretAt(at);
+    // From here on the caret is being moved by hand, so a finished entry isn't one an arrow key accepts.
+    if (edit.mode === "enter") setEdit({ ...edit, mode: "edit" });
+  };
+  const pickFunction = (s: Suggestion) => {
+    const el = entryField();
+    if (!edit || !el) return;
+    if (shownAssist.completing) return acceptCompletion(s);
+    const from = el.selectionStart ?? el.value.length;
+    const to = el.selectionEnd ?? from;
+    const f = startFormula(el.value, from, to);
+    const shift = f.added ? 1 : 0;
+    const next = insertTyped(f.text, from + shift, to + shift, s.kind === "function" ? `${s.name}(` : s.name);
+    setEdit({ ...edit, text: next.text, mode: "edit" });
+    placeCaret(next.caret);
+  };
+  const toggleFunctions = () => {
+    const el = entryField();
+    if (!edit || !el) return;
+    if (pickerOpen) return setFunctionsAt(null);
+    let text = edit.text;
+    if (!text.startsWith("=")) {
+      const f = startFormula(el.value, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length);
+      text = f.text;
+      setEdit({ ...edit, text, mode: "edit" });
+      placeCaret(f.caret);
+    }
+    setFunctionsAt(text);
+  };
+  const autoSumInto = () => {
+    const el = entryField();
+    if (!edit || !el) return;
+    if (edit.text.startsWith("=") && edit.text.length > 1) return typeInto("SUM()", 1);
+    const r = autoSumFormula((row, col) => typeof session.value(edit.sheet, cellAddress(row, col)) === "number", edit.row, edit.col);
+    setEdit({ ...edit, text: r.text, mode: "edit" });
+    placeCaret(r.caret);
+  };
+  const touchTools: TouchBarTools = {
+    text: edit?.text ?? "",
+    insert: typeInto,
+    moveCaret: moveEntryCaret,
+    next: () => commit("right"),
+    accept: () => commit(null),
+    cancel: () => {
+      changeEdit(null);
+      sink.current?.focus({ preventScroll: true });
+    },
+    autoSum: autoSumInto,
+    functionsOpen: pickerOpen,
+    toggleFunctions,
+    keyboard,
+    toggleKeyboard: () => setFullKeyboard((v) => !v),
+  };
+  const popular = pickerOpen && !shownAssist.completing ? assistFormula("=", 1, definedNames) : null;
+  const touchPanel = !barShown ? null : popular ? <FormulaAssistView assist={popular} index={Math.min(pickerIndex, (popular.completing?.items.length ?? 1) - 1)} nameFormula={() => undefined} onPick={pickFunction} onHover={setPickerIndex} /> : assistView;
+  const touchView = useViewBox(barShown);
+  const touchEl = useRef<HTMLDivElement>(null);
+  const [touchHeight, setTouchHeight] = useState(0);
+  useBarHeight(touchEl, barShown, setTouchHeight);
+  // The cell being typed in stays in sight above the keys.
+  useEffect(() => {
+    if (!barShown || edit?.from !== "grid") return;
+    const limit = (touchView ? touchView.top + touchView.height : window.innerHeight) - touchHeight - 6;
+    const frame = requestAnimationFrame(() => gridActions.current?.keepAbove(limit));
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [barShown, touchView, touchHeight, edit?.row, edit?.col, edit?.sheet, edit?.from]);
 
   // ---- the formula bar ----
   const formulaHidden = session.formulaHidden(sheet.id, activeAddress);
@@ -878,6 +1030,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     const r = parseRange(t.replace(/\$/g, ""));
     setNameText(null);
     if (r) {
+      if (r.r1 === r.r2 && r.c1 === r.c2 && cellHidden(sheet, r.r1, r.c1)) setNotice(`${t.replace(/\$/g, "").toUpperCase()} is in a hidden row or column, so the nearest shown cell is selected`);
       setSelection({ anchor: { row: r.r1, col: r.c1 }, focus: { row: r.r2, col: r.c2 } });
       sink.current?.focus();
       return;
@@ -915,6 +1068,12 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     else session.deleteColumns(sheet.id, bounds.c1, Math.min(bounds.c2 - bounds.c1 + 1, 16000));
     setSelection(caret({ row: Math.min(active.row, MAX_ROWS), col: Math.min(active.col, MAX_COLS) }));
 });
+  /** Hides or shows the selected rows or columns. */
+  const hideHere = (what: "row" | "col", hidden: boolean) => attempt(() => {
+    if (what === "row") session.setRowsHidden(sheet.id, bounds.r1, Math.min(bounds.r2, bounds.r1 + 9999), hidden);
+    else session.setColumnsHidden(sheet.id, bounds.c1, Math.min(bounds.c2, bounds.c1 + 9999), hidden);
+    sink.current?.focus({ preventScroll: true });
+});
   const sortBy = (descending: boolean) => attempt(() => {
     const r = spansColumns(bounds) || bounds.r1 === bounds.r2 ? { ...work, r1: 1, r2: Math.max(used.r, 1) } : work;
     const range = bounds.c1 === bounds.c2 && bounds.r1 === bounds.r2 ? { ...r, c1: 1, c2: Math.max(used.c, active.col) } : r;
@@ -938,33 +1097,6 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   };
   const freeze = (rows: number, cols: number) => attempt(() => session.setFrozen(sheet.id, rows, cols));
 
-  const selectionStats = useMemo(() => {
-    if (spansColumns(bounds) && spansRows(bounds)) return null;
-    const parts = selectionRanges(selection).map((r) => workingBounds(r, used));
-    if (parts.reduce((n, b) => n + (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1), 0) < 2) return null;
-    let sum = 0;
-    let n = 0;
-    let count = 0;
-    const entries = Object.keys((sortedPreview ? sortedPreview.sheet(sheet.id) : sheet).cells);
-    const inside = (a: string) => {
-      const m = /^([A-Z]+)(\d+)$/.exec(a)!;
-      const r = Number(m[2]);
-      const c = [...m[1]!].reduce((x, ch) => x * 26 + ch.charCodeAt(0) - 64, 0);
-      return parts.some((b) => r >= b.r1 && r <= b.r2 && c >= b.c1 && c <= b.c2);
-    };
-    for (const a of entries) {
-      if (!inside(a)) continue;
-      const v = shownSession.value(sheet.id, a);
-      if (v === null) continue;
-      count++;
-      if (typeof v === "number") {
-        sum += v;
-        n++;
-      } else if (isError(v)) continue;
-    }
-    return count === 0 ? null : { sum, average: n ? sum / n : null, count, numbers: n };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, sheet, revision, selection, used, sortedPreview]);
 
   const clipboard = (what: "cut" | "copy") => () => {
     sink.current?.focus({ preventScroll: true });
@@ -1006,6 +1138,18 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   const wholeColsSelected = spansColumns(bounds);
   const rowCount = bounds.r2 - bounds.r1 + 1;
   const colCount = bounds.c2 - bounds.c1 + 1;
+  /** Hide and unhide for the rows and columns of the selection (unhide only shows when the selection has hidden ones in it). */
+  const hideItems = (): MenuEntry[] => {
+    const hiddenRows = hiddenIndexes(sheet, "row").some((r) => r >= bounds.r1 && r <= bounds.r2);
+    const hiddenCols = hiddenIndexes(sheet, "col").some((c) => c >= bounds.c1 && c <= bounds.c2);
+    // A whole column selected has no rows to hide, and a whole row selected has no columns.
+    return [
+      ...(wholeColsSelected ? [] : [{ label: rowCount > 1 ? `Hide ${Math.min(rowCount, 10000)} rows` : "Hide row", disabled: readOnly, onSelect: () => hideHere("row", true) }]),
+      ...(hiddenRows && !wholeColsSelected ? [{ label: "Unhide rows", disabled: readOnly, onSelect: () => hideHere("row", false) }] : []),
+      ...(wholeRowsSelected ? [] : [{ label: colCount > 1 ? `Hide ${Math.min(colCount, 10000)} columns` : "Hide column", disabled: readOnly, onSelect: () => hideHere("col", true) }]),
+      ...(hiddenCols && !wholeRowsSelected ? [{ label: "Unhide columns", disabled: readOnly, onSelect: () => hideHere("col", false) }] : []),
+    ];
+  };
   /** Wraps menu entries so that what the sheet refuses is said in a message. */
   const guarded = (items: MenuEntry[]): MenuEntry[] =>
     items.map((item) => {
@@ -1276,6 +1420,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     { label: "Insert column right", disabled: readOnly, onSelect: () => insertAt("col", "after") },
     { label: colCount > 1 ? `Delete ${colCount} columns` : "Delete column", disabled: readOnly || wholeRowsSelected, onSelect: () => deleteHere("col") },
     { label: rowCount > 1 ? `Delete ${rowCount} rows` : "Delete row", disabled: readOnly || wholeColsSelected, onSelect: () => deleteHere("row") },
+    ...hideItems(),
     "separator",
     { label: "Clear contents", shortcut: "Delete", disabled: readOnly, onSelect: () => eachRange((a) => session.clear(sheet.id, a, "contents")) },
     { label: "Clear formatting", disabled: readOnly, onSelect: () => eachRange((a) => session.clear(sheet.id, a, "formats")) },
@@ -1326,6 +1471,18 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   const activeView = sheet.filterViews?.find((v) => v.id === viewIds[sheet.id]) ?? null;
   /** The rows a view showing for this person hides and shows beyond the sheet's own filter. */
   const viewRows = useMemo(() => (activeView ? session.filterViewRows(sheet.id, activeView.id) : null), [session, sheet, revision, activeView?.id]);
+
+  const selectionStats = useMemo(() => {
+    if (spansColumns(bounds) && spansRows(bounds)) return null;
+    const parts = selectionRanges(selection).map((r) => workingBounds(r, used));
+    if (parts.reduce((n, b) => n + (b.r2 - b.r1 + 1) * (b.c2 - b.c1 + 1), 0) < 2) return null;
+    // Cells in hidden rows and columns (and in rows a filter view hides) don't count, as in Excel and Google Sheets.
+    const shownSheet = sortedPreview ? sortedPreview.sheet(sheet.id) : sheet;
+    const hiding = shownHiding(shownSheet, sortedPreview ? null : viewRows);
+    const found = selectionStatistics({ cells: shownSheet.cells, rows: hiding.rows, columns: hiding.columns }, parts, (a) => shownSession.value(sheet.id, a));
+    return found ? { sum: found.sum, average: found.average, count: found.count, numbers: found.numbers } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, sheet, revision, selection, used, sortedPreview, viewRows]);
   const showView = (id: string | null) => setViewIds((now) => {
     const next = { ...now };
     if (id) next[sheet.id] = id;
@@ -1449,7 +1606,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
             }
           return false;
         });
-        eachRange((a) => session.mergeCells(sheet.id, a, { across: how === "across", ...(how === "center" ? { center: true } : {}) }));
+        eachWholeRange((a) => session.mergeCells(sheet.id, a, { across: how === "across", ...(how === "center" ? { center: true } : {}) }));
         if (loses) setNotice("Merged cells keep only the top-left value. Undo brings the others back.");
       }
     } catch (e) {
@@ -2002,6 +2159,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
         "separator",
         { label: rowCount > 1 ? `Delete ${rowCount} rows` : "Delete row", disabled: readOnly || wholeColsSelected, onSelect: () => deleteHere("row") },
         { label: colCount > 1 ? `Delete ${colCount} columns` : "Delete column", disabled: readOnly || wholeRowsSelected, onSelect: () => deleteHere("col") },
+        ...hideItems(),
       ],
     },
     {
@@ -2129,7 +2287,8 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
         {
           label: "Number",
           items: [
-            ...NUMBER_FORMATS.map((f) => ({ label: f.example ? `${f.label}  ${f.example}` : f.label, checked: (cell?.fmt ?? null) === f.format, disabled: readOnly, onSelect: () => format(f.format) })),
+            ...NUMBER_FORMATS.map((f) => ({ label: f.example ? `${f.label}  ${f.example}` : f.label, checked: sameFormat(cell?.fmt, f.format), disabled: readOnly, onSelect: () => format(f.format) })),
+            { label: "More formats…", disabled: readOnly, onSelect: () => setFormatDialog(true) },
             "separator" as const,
             { label: "More decimal places", disabled: readOnly, onSelect: () => format(stepDecimals(cell?.fmt, 1)) },
             { label: "Fewer decimal places", disabled: readOnly, onSelect: () => format(stepDecimals(cell?.fmt, -1)) },
@@ -2210,7 +2369,9 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     { label: "Review", items: reviewItems() },
   ];
 
-  const fmtLabel = NUMBER_FORMATS.find((f) => f.format === (cell?.fmt ?? null))?.label ?? "Custom";
+  // The name of the format the active cell has: one of the toolbar's, one the dialog lists, or the code itself.
+  const fmtLabel = NUMBER_FORMATS.find((f) => sameFormat(f.format, cell?.fmt))?.label ?? (cell?.fmt ? presetFor(cell.fmt)?.label ?? cell.fmt : "Automatic");
+  const fmtIsCode = !!cell?.fmt && !NUMBER_FORMATS.some((f) => sameFormat(f.format, cell.fmt)) && !presetFor(cell.fmt);
   const classes = `pli-spreadsheet${className ? ` ${className}` : ""}`;
 
   const editItems = (): MenuEntry[] => [
@@ -2303,16 +2464,23 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
             <ul role="menu" aria-label="Number format" className="pli-menu-list">
               {NUMBER_FORMATS.map((f) => (
                 <li key={f.label} role="none" className="pli-menu-item-wrap">
-                  <button type="button" role="menuitemcheckbox" aria-checked={(cell?.fmt ?? null) === f.format} className="pli-menu-item" onMouseDown={keepFocus} onClick={() => { close(); format(f.format); }}>
-                    <span className="pli-menu-check" aria-hidden="true">{(cell?.fmt ?? null) === f.format ? "✓" : ""}</span>
+                  <button type="button" role="menuitemcheckbox" aria-checked={sameFormat(cell?.fmt, f.format)} className="pli-menu-item" onMouseDown={keepFocus} onClick={() => { close(); format(f.format); }}>
+                    <span className="pli-menu-check" aria-hidden="true">{sameFormat(cell?.fmt, f.format) ? "✓" : ""}</span>
                     <span className="pli-menu-label">{f.label}</span>
                     {f.example && <span className="pli-menu-shortcut">{f.example}</span>}
                   </button>
                 </li>
               ))}
+              <li role="separator" className="pli-menu-separator" />
+              <li role="none" className="pli-menu-item-wrap">
+                <button type="button" role="menuitem" className="pli-menu-item" onMouseDown={keepFocus} onClick={() => { close(); setFormatDialog(true); }}>
+                  <span className="pli-menu-check" aria-hidden="true">{fmtIsCode ? "✓" : ""}</span>
+                  <span className="pli-menu-label">More formats…</span>
+                </button>
+              </li>
             </ul>
           )}>
-            <span className="pli-sheet-fmt">{fmtLabel} {Icons.chevron}</span>
+            <span className="pli-sheet-fmt"><span className={fmtIsCode ? "pli-sheet-fmt-code" : undefined} title={fmtIsCode ? fmtLabel : undefined}>{fmtLabel}</span> {Icons.chevron}</span>
           </Dropdown>
           <button type="button" className="pli-tool" aria-label="Format as currency" title="Currency" disabled={readOnly} onMouseDown={keepFocus} onClick={() => format("$#,##0.00")}>$</button>
           <button type="button" className="pli-tool" aria-label="Format as percent" title="Percent" disabled={readOnly} onMouseDown={keepFocus} onClick={() => format("0%")}>%</button>
@@ -2476,6 +2644,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
             ref={bar}
             className="pli-sheet-bar"
             aria-label="Formula bar"
+            {...(barShown && edit?.from === "bar" ? { inputMode: keyboard === "decimal" ? ("decimal" as const) : ("text" as const), enterKeyHint: "done" as const } : {})}
             value={shownText}
             readOnly={readOnly || !session.canEdit(sheet.id, activeAddress)}
             spellCheck={false}
@@ -2507,7 +2676,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
               if (edit?.from === "bar" && !(e.relatedTarget instanceof Node && e.currentTarget.closest(".pli-spreadsheet")?.contains(e.relatedTarget))) commit(null);
             }}
           />
-          {edit && (edit.from === "bar" || edit.sheet !== sheet.id) && assistView && <div className="pli-sheet-bar-assist">{assistView}</div>}
+          {edit && !barShown && (edit.from === "bar" || edit.sheet !== sheet.id) && assistView && <div className="pli-sheet-bar-assist">{assistView}</div>}
         </div>
       )}
 
@@ -2576,7 +2745,10 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
         readOnly={readOnly || !!sortedPreview}
         sinkRef={sink}
         actions={gridActions}
-        assist={assistView}
+        assist={barShown ? null : assistView}
+        onTouchInput={setTouchInput}
+        inputMode={barShown ? (keyboard === "decimal" ? "decimal" : "text") : undefined}
+        enterKeyHint={barShown ? "done" : undefined}
         chips={chips}
         remoteImages={remoteImages}
         chartId={chartId}
@@ -2639,6 +2811,11 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
         }}
       />
       </div>
+      {barShown && (
+        <TouchEditBar tools={touchTools} view={touchView} panel={touchPanel} barRef={touchEl}>
+          {renderTouchBar?.(touchTools)}
+        </TouchEditBar>
+      )}
       {previewVersion && previewSession && history && (
         <div className="pli-sheet-version-preview" onKeyDown={(e) => e.key === "Escape" && setPreviewVersion(null)}>
           <VersionPreviewBar history={history} version={previewVersion} onBack={() => setPreviewVersion(null)} onRestored={() => setPreviewVersion(null)} />
@@ -3043,6 +3220,13 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
           setImageDialog(null);
           sink.current?.focus({ preventScroll: true });
         }}
+      />
+      <NumberFormatDialog
+        open={formatDialog}
+        current={cell?.fmt ?? null}
+        sample={(() => { const v = session.value(sheet.id, activeAddress); return typeof v === "number" ? v : null; })()}
+        onClose={() => { setFormatDialog(false); sink.current?.focus({ preventScroll: true }); }}
+        onApply={(f) => { setFormatDialog(false); format(f); }}
       />
       <LinkDialog
         open={linkDialog}

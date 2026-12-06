@@ -34,6 +34,39 @@ export function useDismiss(open: boolean, onDismiss: () => void, ref: React.RefO
   }, [open, onDismiss, ref, also]);
 }
 
+/**
+ * Limits a panel to `room` pixels and lets it scroll if its content is taller. Returns the height it ends up with.
+ * Panels that fit are left alone, so nothing that opens beside them is clipped.
+ */
+export function fitHeight(panel: HTMLElement, room: number): number {
+  panel.style.maxHeight = "";
+  panel.style.overflowY = "";
+  panel.style.overflowX = "";
+  const height = panel.offsetHeight;
+  if (height <= room) return height;
+  const limit = Math.max(room, 48);
+  panel.style.maxHeight = `${limit}px`;
+  panel.style.overflowY = "auto";
+  panel.style.overflowX = "hidden";
+  return limit;
+}
+
+/** Keeps a panel that opens under its button inside the window, scrolling it if it is taller than the room below. */
+export function useFitBelow(open: boolean, ref: React.RefObject<HTMLElement | null>, which?: unknown) {
+  useLayoutEffect(() => {
+    const panel = ref.current;
+    if (!open || !panel) return;
+    const fit = () => {
+      panel.style.maxHeight = "";
+      const top = panel.getBoundingClientRect().top;
+      fitHeight(panel, window.innerHeight - top - 8);
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open, ref, which]);
+}
+
 export interface DropdownProps {
   /** Accessible name. */
   label: string;
@@ -73,9 +106,12 @@ export function Dropdown({ label, children, panel, className, disabled, align = 
       const box = panelRef.current?.getBoundingClientRect();
       if (!button || !box) return;
       const margin = 8;
+      // A panel taller than the window scrolls instead of running off the screen.
+      const height = fitHeight(panelRef.current!, window.innerHeight - 2 * margin);
       const left = Math.max(margin, Math.min(align === "end" ? button.right - box.width : button.left, window.innerWidth - box.width - margin));
       const below = button.bottom + 4;
-      const top = below + box.height > window.innerHeight - margin && button.top - 4 - box.height > margin ? button.top - 4 - box.height : below;
+      let top = below + height > window.innerHeight - margin && button.top - 4 - height > margin ? button.top - 4 - height : below;
+      top = Math.max(margin, Math.min(top, window.innerHeight - margin - height));
       setPlace((old) => (old && old.top === top && old.left === left ? old : { top, left }));
     };
     position();
@@ -155,43 +191,48 @@ export type MenuEntry = MenuItem | "separator";
 /**
  * The panel of a nested menu. It opens to the right of its item; if there isn't room it opens to the left, and if
  * there isn't room on either side (a phone) it unfolds under the item instead. It is also moved up if it would run
- * off the bottom of the window, and scrolls if it is taller than the window.
+ * off the bottom of the window, and scrolls if it is taller than the window. It is placed with `position: fixed`,
+ * so a menu that scrolls or clips its content doesn't clip the submenu that opens from it.
  */
 function Submenu({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [placement, setPlacement] = useState<{ inline?: boolean; side?: "left"; up?: number; maxHeight?: number }>({});
+  const [placement, setPlacement] = useState<{ inline?: boolean; top?: number; left?: number }>({});
 
   useLayoutEffect(() => {
     const el = ref.current;
     const item = el?.parentElement;
     if (!el || !item) return;
     const margin = 8;
-    const box = el.getBoundingClientRect();
-    const anchor = item.getBoundingClientRect();
-    const narrow = window.matchMedia?.("(max-width: 640px)").matches;
-    if (narrow) return setPlacement({ inline: true });
-    let side: "left" | undefined;
-    if (box.right > window.innerWidth - margin) {
-      // Left of the item, if that fits; otherwise under it.
-      if (anchor.left + 4 - box.width >= margin) side = "left";
-      else return setPlacement({ inline: true });
-    }
-    const room = window.innerHeight - 2 * margin;
-    const maxHeight = box.height > room ? room : undefined;
-    const height = maxHeight ?? box.height;
-    const overflow = box.top + height - (window.innerHeight - margin);
-    // Move up by what runs off the bottom, but not above the top of the window.
-    const up = overflow > 0 ? Math.min(overflow, Math.max(0, box.top - margin)) : 0;
-    setPlacement({ side, up: up || undefined, maxHeight });
+    const place = () => {
+      if (window.matchMedia?.("(max-width: 640px)").matches) return setPlacement((old) => (old.inline ? old : { inline: true }));
+      const anchor = item.getBoundingClientRect();
+      const width = el.offsetWidth;
+      let left = anchor.right - 4;
+      if (left + width > window.innerWidth - margin) {
+        // Left of the item, if that fits; otherwise under it.
+        if (anchor.left + 4 - width >= margin) left = anchor.left + 4 - width;
+        else return setPlacement((old) => (old.inline ? old : { inline: true }));
+      }
+      const height = fitHeight(el, window.innerHeight - 2 * margin);
+      // Level with the item, moved up by what would run off the bottom, but not above the top of the window.
+      const top = Math.max(margin, Math.min(anchor.top - 6, window.innerHeight - margin - height));
+      setPlacement((old) => (!old.inline && old.top === top && old.left === left ? old : { top, left }));
+    };
+    place();
+    const onScroll = (event: Event) => {
+      if (!el.contains(event.target as Node)) place();
+    };
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", onScroll, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", onScroll, true);
+    };
   }, []);
 
   const style: CSSProperties | undefined = placement.inline
     ? undefined
-    : {
-        ...(placement.side === "left" ? { left: "auto", right: "calc(100% - 4px)" } : {}),
-        ...(placement.up ? { top: `calc(-0.35rem - ${placement.up}px)` } : {}),
-        ...(placement.maxHeight ? { maxHeight: placement.maxHeight, overflowY: "auto" as const } : {}),
-      };
+    : { position: "fixed", maxWidth: "calc(100vw - 16px)", ...(placement.top === undefined ? { top: 0, left: 0, visibility: "hidden" } : { top: placement.top, left: placement.left }) };
   return (
     <div ref={ref} className={placement.inline ? "pli-panel pli-submenu pli-submenu-inline" : "pli-panel pli-submenu"} style={style}>
       {children}

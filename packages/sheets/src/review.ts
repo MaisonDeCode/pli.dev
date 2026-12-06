@@ -1,3 +1,4 @@
+import { cellHidden } from "./visible";
 import { PliError } from "@pli.dev/core";
 import { cellAddress, colName, parseCell, parseRange, rangeAddress, type Bounds } from "./address";
 import type { Cell, Sheet } from "./model";
@@ -56,6 +57,8 @@ export function findMisspellings(session: SheetSession, checker: SpellChecker, s
     for (const address of Object.keys(sheet.cells)) {
       const p = parseCell(address)!;
       if (limit && (p.row < limit.r1 || p.row > limit.r2 || p.col < limit.c1 || p.col > limit.c2)) continue;
+      // Words in hidden rows and columns aren't offered: a person can't see the cell to say what to do with it.
+      if (cellHidden(sheet, p.row, p.col)) continue;
       keyed.push({ address, row: p.row, col: p.col });
     }
     keyed.sort((a, b) => a.row - b.row || a.col - b.col);
