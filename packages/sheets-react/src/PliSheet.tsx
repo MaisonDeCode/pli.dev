@@ -1,6 +1,6 @@
 import { expectsReference } from "./edit";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { Bar, ColorPicker, Dropdown, FontPicker, FontsProvider, Icons, MenuBar, MenuList, ThemeContext, VersionHistoryPanel, VersionPreviewBar, extendMenus, forcedTheme, keepFocus, pickWith, handOver, saveFailure, useDownloadHandler, useDocumentFonts, useFonts, FilePickerProvider, type ExtraMenus, type FilePicker, type MenuLabels, type MenuDefinition, type DownloadFile, type DownloadHandler, type MenuEntry, type PickOptions, type PliTheme } from "@pli.dev/react";
+import { Bar, ColorPanel, ColorPicker, Dropdown, FontPicker, FontsProvider, Icons, MenuBar, MenuList, ThemeContext, VersionHistoryPanel, VersionPreviewBar, extendMenus, forcedTheme, keepFocus, pickWith, handOver, saveFailure, useDownloadHandler, useDocumentFonts, useFonts, FilePickerProvider, type ExtraMenus, type FilePicker, type MenuLabels, type MenuDefinition, type DownloadFile, type DownloadHandler, type MenuEntry, type PickOptions, type PliTheme } from "@pli.dev/react";
 import type { FontRegistry } from "@pli.dev/core";
 import {
   type Sheet,
@@ -1541,7 +1541,9 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     if (readOnly) return;
     setBorderLine({ style: borderLine.style, ...(color ? { color } : {}) });
     try {
-      eachRange((a) => session.colorBorders(sheet.id, a, color));
+      // Cells with no lines yet get All borders in the colour picked, instead of nothing happening; cells with lines are recoloured, each line keeping its style.
+      if (!lineLook) eachRange((a) => session.setBorders(sheet.id, a, "all", { style: borderLine.style, ...(color ? { color } : {}) }));
+      else eachRange((a) => session.colorBorders(sheet.id, a, color));
     } catch (e) {
       problem(e);
     }
@@ -1569,15 +1571,11 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
       items: (["thin", "medium", "thick", "dashed", "dotted", "double"] as BorderStyle[]).map((st) => ({ label: st[0]!.toUpperCase() + st.slice(1), checked: borderLine.style === st, onSelect: () => setBorderLine({ ...borderLine, style: st }) })),
     },
     {
+      // The whole palette, as the colour buttons have it. A colour picked is also given to the lines already on the selected cells.
       label: "Line color",
-      items: [
-        { label: "Automatic", color: undefined },
-        { label: "Gray", color: "#6b7280" },
-        { label: "Red", color: "#e5484d" },
-        { label: "Orange", color: "#f5851f" },
-        { label: "Green", color: "#2f9e44" },
-        { label: "Blue", color: "#1a56db" },
-      ].map((c) => ({ label: c.label, checked: borderLine.color === c.color, onSelect: () => setBorderLine({ style: borderLine.style, ...(c.color ? { color: c.color } : {}) }) })),
+      panel: (close) => (
+        <ColorPanel label="Line color" value={lineLook?.color === "mixed" ? undefined : lineLook?.color ?? borderLine.color} noneLabel="Automatic" onChange={pickBorderColor} close={close} />
+      ),
     },
   ];
 
@@ -2497,9 +2495,14 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
           <ColorPicker label="Text color" value={s.color} icon={Icons.textColor} noneLabel="Automatic" onChange={(c) => style({ color: c })} />
           <ColorPicker label="Fill color" value={s.fill} icon={Icons.fill} noneLabel="No fill" onChange={(c) => style({ fill: c })} />
           <Dropdown label="Borders" className="pli-tool-wide" disabled={readOnly} panel={(close) => <MenuList items={guarded(borderItems())} close={close} label="Borders" />}>
-            <span className="pli-sheet-fmt">{FormatIcons.borders} {Icons.chevron}</span>
+            <span className="pli-sheet-fmt">
+              <span className="pli-color-icon">
+                {FormatIcons.borders}
+                <span className="pli-color-bar" style={{ background: lineLook?.color === "mixed" ? "linear-gradient(90deg,#f33,#3a3,#33f)" : (lineLook?.color ?? borderLine.color ?? "transparent") }} />
+              </span>{" "}
+              {Icons.chevron}
+            </span>
           </Dropdown>
-          <ColorPicker label="Border color" value={lineLook?.color === "mixed" ? undefined : lineLook?.color ?? borderLine.color} mixed={lineLook?.color === "mixed"} icon={FormatIcons.borders} noneLabel="Automatic" onChange={pickBorderColor} />
           <Dropdown label="Merge cells" className="pli-tool-wide" disabled={readOnly} panel={(close) => <MenuList items={guarded(mergeItems())} close={close} label="Merge cells" />}>
             <span className="pli-sheet-fmt" data-pressed={mergedNow ? "" : undefined}>{FormatIcons.merge} {Icons.chevron}</span>
           </Dropdown>
@@ -2510,7 +2513,7 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
           <button type="button" className="pli-tool" aria-label="Align left" title="Align left" aria-pressed={s.align === "left"} disabled={readOnly} onMouseDown={keepFocus} onClick={() => style({ align: s.align === "left" ? null : "left" })}>{Icons.left}</button>
           <button type="button" className="pli-tool" aria-label="Align center" title="Align center" aria-pressed={s.align === "center"} disabled={readOnly} onMouseDown={keepFocus} onClick={() => style({ align: s.align === "center" ? null : "center" })}>{Icons.center}</button>
           <button type="button" className="pli-tool" aria-label="Align right" title="Align right" aria-pressed={s.align === "right"} disabled={readOnly} onMouseDown={keepFocus} onClick={() => style({ align: s.align === "right" ? null : "right" })}>{Icons.right}</button>
-          <button type="button" className="pli-tool" aria-label="Wrap text" title="Wrap text" aria-pressed={!!s.wrap} disabled={readOnly} onMouseDown={keepFocus} onClick={() => toggle("wrap")}>{Icons.wrap}</button>
+          <button type="button" className="pli-tool" aria-label="Wrap text" title="Wrap text" aria-pressed={!!s.wrap} disabled={readOnly} onMouseDown={keepFocus} onClick={() => toggle("wrap")}>{FormatIcons.wrapText}</button>
           <span className="pli-sheet-sep" />
           <Dropdown label="Rows and columns" className="pli-tool-wide" disabled={readOnly} panel={(close) => <MenuList items={guarded(editItems())} close={close} label="Rows and columns" />}>
             <span className="pli-sheet-fmt">Cells {Icons.chevron}</span>

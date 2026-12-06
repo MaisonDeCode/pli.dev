@@ -14,7 +14,7 @@ export { MenuBar, type MenuDefinition } from "./ui/MenuBar";
 export { extendMenus, relabelMenus, type ExtraMenuItems, type ExtraMenus, type MenuLabels } from "./ui/extensions";
 export { FileInput, FilePickerContext, FilePickerProvider, browseFiles, pickWith, useFilePicker, type FileInputProps, type FilePickPurpose, type FilePickRequest, type FilePicker, type PickOptions } from "./ui/file-picker";
 export { Bar, barKey, scrollIntoBar, useBarScroll, type BarOverflow, type BarProps } from "./ui/bar";
-export { ColorPicker, type ColorPickerProps } from "./ui/ColorPicker";
+export { ColorPanel, ColorPicker, type ColorPanelProps, type ColorPickerProps } from "./ui/ColorPicker";
 export { Dialog, Dropdown, MenuList, keepFocus, useDismiss, type DialogProps, type DropdownProps, type MenuEntry, type MenuItem } from "./ui/primitives";
 export { ColumnsDialog, ImageDialog, LinkDialog, PageSetupDialog, ParagraphDialog, type ColumnsDialogProps, type ParagraphDialogProps } from "./ui/dialogs";
 export { Ruler, type RulerProps } from "./ui/Ruler";

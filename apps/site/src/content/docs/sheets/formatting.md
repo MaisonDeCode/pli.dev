@@ -26,7 +26,7 @@ session.colorBorders("Sheet1", "A3:G9", "#336699"); // one colour for every line
 
 `colorBorders` also recolours the neighbouring cell's side of a shared line, so the line reads the same from both cells, and is one undo step.
 
-In the grid editor the **Borders** button in the toolbar (and **Format > Borders**) draws them, with a line style and colour to pick. The **Border color** button next to it sets the colour for new lines and recolours the lines already on the selected cells, keeping each line's style. Its swatch is empty when the selection's lines differ.
+In the grid editor the **Borders** button in the toolbar (and **Format > Borders**) draws them, with a line style and colour to pick. **Line color** in that menu opens the whole palette, with a custom colour too. The colour you pick is used for new lines and is also given to the lines already on the selected cells, keeping each line's style. If the selected cells have no lines yet, picking a colour draws All borders in it, with the line style that is chosen. The Borders button shows the colour as a bar under its icon, and a rainbow bar when the selected lines are not all one colour.
 
 ## Merged cells
 

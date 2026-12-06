@@ -185,6 +185,8 @@ export interface MenuItem {
   checked?: boolean;
   /** Nested items open as a submenu. */
   items?: MenuEntry[];
+  /** Opens a submenu with your own content instead of a list (a colour palette, say). It is given a function that closes the whole menu. */
+  panel?: (close: () => void) => ReactNode;
 }
 export type MenuEntry = MenuItem | "separator";
 
@@ -258,18 +260,18 @@ export function MenuList({ items, close, label }: { items: MenuEntry[]; close: (
         entry === "separator" ? (
           <li key={i} role="separator" className="pli-menu-separator" />
         ) : (
-          <li key={entry.label} role="none" className="pli-menu-item-wrap" onMouseEnter={() => setSub(entry.items ? i : null)}>
+          <li key={entry.label} role="none" className="pli-menu-item-wrap" onMouseEnter={() => setSub(entry.items || entry.panel ? i : null)}>
             <button
               type="button"
               role={entry.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
               aria-checked={entry.checked}
-              aria-haspopup={entry.items ? "menu" : undefined}
-              aria-expanded={entry.items ? sub === i : undefined}
+              aria-haspopup={entry.items || entry.panel ? "menu" : undefined}
+              aria-expanded={entry.items || entry.panel ? sub === i : undefined}
               className="pli-menu-item"
               disabled={entry.disabled}
               onMouseDown={keepFocus}
               onClick={() => {
-                if (entry.items) {
+                if (entry.items || entry.panel) {
                   setSub(sub === i ? null : i);
                   return;
                 }
@@ -280,13 +282,14 @@ export function MenuList({ items, close, label }: { items: MenuEntry[]; close: (
               <span className="pli-menu-check" aria-hidden="true">{entry.checked ? "✓" : ""}</span>
               <span className="pli-menu-label">{entry.label}</span>
               {entry.shortcut && <span className="pli-menu-shortcut">{entry.shortcut}</span>}
-              {entry.items && <span className="pli-menu-arrow" aria-hidden="true">›</span>}
+              {(entry.items || entry.panel) && <span className="pli-menu-arrow" aria-hidden="true">›</span>}
             </button>
             {entry.items && sub === i && (
               <Submenu>
                 <MenuList items={entry.items} close={close} label={entry.label} />
               </Submenu>
             )}
+            {!entry.items && entry.panel && sub === i && <Submenu>{entry.panel(close)}</Submenu>}
           </li>
         ),
       )}
