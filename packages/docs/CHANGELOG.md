@@ -1,5 +1,11 @@
 # @pli.dev/docs
 
+## 1.5.0
+
+### Patch Changes
+
+- @pli.dev/core@1.5.0
+
 ## 1.4.0
 
 ### Patch Changes

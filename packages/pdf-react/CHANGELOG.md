@@ -1,5 +1,26 @@
 # @pli.dev/pdf-react
 
+## 1.5.0
+
+### Minor Changes
+
+- 3c48db2: pdf.js is now installed with `@pli.dev/pdf-react`. `pdfjs-dist` was an optional peer dependency you added yourself; it is a normal dependency, so `npm install @pli.dev/pdf @pli.dev/pdf-react` is all a PDF app needs. A new entry point, `@pli.dev/pdf-react/pdf-worker`, is the pdf.js worker under Pli's name: with Vite, `import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url"` and pass it to `pdfjsRenderer({ workerSrc })`. An app that already has `pdfjs-dist` and imports the worker from it keeps working while the two versions match.
+- 3c48db2: The PDF sidebar's tabs are now icons in a strip down its left edge, with the open tab beside it, instead of a row across the top that scrolled sideways. Up and Down move along the strip (Left and Right still do). Version history now uses the sidebar's full width; it was squeezed into 40% of it.
+  
+  If you style or measure the sidebar: `--pli-pdf-sidebar-w` is now the width of the open tab, and the sidebar is that plus `--pli-pdf-rail-w` (44px). `sidebarMax` leaves room for the strip, and the tab names are no longer shown beside the icons (they are tooltips and accessible names).
+
+### Patch Changes
+
+- 909c8ef: The **Saved** indicator is in the same place in every editor: on the right of the title row, before the people and buttons, or at the right edge when there are none. In Documents it was next to the document's name, far from everything else in a wide window; in Sheets, Decks and PDF it came after the avatars.
+- 3c48db2: Handwriting, signatures and other filled shapes in PDF pages no longer come out with holes in them. pdf.js can carry the "even-odd" fill setting of a shape that lies off the page over to the next shape it draws, which punched holes wherever that shape crossed itself, most visibly at the ends and loops of pen strokes. `pdfjsRenderer` now fills every shape the way the file says.
+- 3c48db2: Table borders in PDF pages are drawn solid, with their corners closed. Many programs make them from thin filled rectangles rather than strokes (macOS Quartz, Word and Excel among them), and pdf.js smoothed those into grey lines with a light notch where one ends and the next begins. `pdfjsRenderer` now paints a filled rectangle up to 1.25 pt thick, and at least three times as long as it is thick, on whole screen pixels, at every zoom, keeping the file's paint order, colour and clipping. Thumbnails and pages exported as pictures are drawn the same way.
+- Updated dependencies [8d650f0]
+- Updated dependencies [909c8ef]
+- Updated dependencies [4b60abb]
+  - @pli.dev/react@1.5.0
+  - @pli.dev/core@1.5.0
+  - @pli.dev/pdf@1.5.0
+
 ## 1.4.0
 
 ### Minor Changes
