@@ -3,6 +3,7 @@ import { animationProblem } from "./animation";
 import type { Animation, Deck, Element, Fill, Layout, Master, Slide } from "./model";
 import { CHART_TYPES, THEME_SLOTS } from "./model";
 import { elementIds } from "./ops";
+import { isPlayableVideo, safePosterUrl } from "./video";
 
 const FORMAT = "pli.deck";
 const VERSION = 1;
@@ -112,6 +113,13 @@ function checkElement(path: string, e: unknown, ids: Set<string>): void {
     case "image":
       if (typeof e.src !== "string") fail(`${path}.src`, "expected a picture source");
       checkCustom(`${path}.custom`, e.custom);
+      break;
+    case "video":
+      // the link is checked again on every load: a deck from anywhere never carries a script address or an unknown player
+      if (e.provider !== "youtube" && e.provider !== "vimeo" && e.provider !== "file") fail(`${path}.provider`, "expected youtube, vimeo or file");
+      if (typeof e.url !== "string" || !isPlayableVideo({ provider: e.provider, url: e.url })) fail(`${path}.url`, "expected a link to a YouTube or Vimeo video or to a video file");
+      if (e.poster !== undefined && (typeof e.poster !== "string" || !safePosterUrl(e.poster))) fail(`${path}.poster`, "expected a picture as a data: or https: address");
+      if (e.start !== undefined && (typeof e.start !== "number" || !Number.isFinite(e.start) || e.start < 0)) fail(`${path}.start`, "expected a number of seconds");
       break;
     case "table":
       if (!Array.isArray(e.columns) || !Array.isArray(e.rows)) fail(path, "expected columns and rows");

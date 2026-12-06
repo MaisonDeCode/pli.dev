@@ -24,7 +24,7 @@ Install the packages for the editor you want from npm. Each line is an engine an
 npm install @pli.dev/docs @pli.dev/react                    # Documents
 npm install @pli.dev/sheets @pli.dev/sheets-react           # Sheets
 npm install @pli.dev/decks @pli.dev/decks-react             # Decks
-npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist      # PDF
+npm install @pli.dev/pdf @pli.dev/pdf-react                 # PDF
 ```
 
 The React editors need `react` and `react-dom` 18 or 19 in your app. All the packages share one version number and are released together; see [Releases and versioning](/platform/contributing/releases/) for what the number promises and what Pli supports, and [Package names](/platform/package-names/) for what each package is. For Swift and Kotlin, see [Swift](/documents/swift/) and [Kotlin](/documents/kotlin/).

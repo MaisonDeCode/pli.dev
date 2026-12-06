@@ -25,7 +25,9 @@
   },
   "type": "module",
   "sideEffects": [
-    "*.css"
+    "*.css",
+    "./src/pdf-worker.ts",
+    "./dist/pdf-worker.js"
   ],
   "scripts": {
     "build": "tsup",
@@ -37,23 +39,19 @@
   "exports": {
     ".": "./src/index.ts",
     "./pdfjs": "./src/pdfjs.ts",
+    "./pdf-worker": "./src/pdf-worker.ts",
     "./testing": "./src/testing.ts",
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
     "@pli.dev/core": "workspace:^",
     "@pli.dev/pdf": "workspace:^",
-    "@pli.dev/react": "workspace:^"
+    "@pli.dev/react": "workspace:^",
+    "pdfjs-dist": "^6.2.108"
   },
   "peerDependencies": {
-    "pdfjs-dist": "^6.2.108",
     "react": "^18.0.0 || ^19.0.0",
     "react-dom": "^18.0.0 || ^19.0.0"
-  },
-  "peerDependenciesMeta": {
-    "pdfjs-dist": {
-      "optional": true
-    }
   },
   "files": [
     "dist",
@@ -76,6 +74,11 @@
         "types": "./dist/pdfjs.d.ts",
         "import": "./dist/pdfjs.js",
         "default": "./dist/pdfjs.js"
+      },
+      "./pdf-worker": {
+        "types": "./dist/pdf-worker.d.ts",
+        "import": "./dist/pdf-worker.js",
+        "default": "./dist/pdf-worker.js"
       },
       "./testing": {
         "types": "./dist/testing.d.ts",

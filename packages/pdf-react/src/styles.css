@@ -32,6 +32,7 @@
   --pli-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /* Layout: widths of the side panels (the sidebar's is set by the viewer: it can be dragged). */
   --pli-pdf-sidebar-w: 240px;
+  --pli-pdf-rail-w: 44px;
   --pli-pdf-right-w: 300px;
   /*
    * The stacking ladder, lowest first: toolbar (no z-index: it is not a layer, and its menus are portalled out above all of
@@ -146,16 +147,23 @@
  * over the pages: the properties panel from "narrow" (under 900px), the sidebar from "phone" (under 640px).
  */
 .pli-pdf-body { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; }
-.pli-pdf-sidebar { position: relative; flex: 0 0 auto; display: flex; flex-direction: column; box-sizing: border-box; width: var(--pli-pdf-sidebar-w); max-width: 40%; min-width: 0; min-height: 0; background: var(--pli-pdf-app); border-right: 1px solid var(--pli-pdf-line); }
+/* The sidebar is a strip of tab icons and, beside it, the open tab. `--pli-pdf-sidebar-w` is the width of the open tab. */
+.pli-pdf-sidebar { position: relative; flex: 0 0 auto; display: flex; flex-direction: row; box-sizing: border-box; width: calc(var(--pli-pdf-sidebar-w) + var(--pli-pdf-rail-w)); max-width: 40%; min-width: 0; min-height: 0; background: var(--pli-pdf-app); border-right: 1px solid var(--pli-pdf-line); }
 .pli-pdf-scrim { display: block; position: absolute; z-index: var(--pli-pdf-z-scrim); inset: 0; padding: 0; border: 0; background: rgb(0 0 0 / 0.35); cursor: default; }
-.pli-pdf-tabs { flex: none; display: flex; min-width: 0; container-type: inline-size; container-name: pli-tabs; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; border-bottom: 1px solid var(--pli-pdf-line); }
-.pli-pdf-tab { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-width: 2.75rem; min-height: 2.5rem; padding: 0 0.6rem; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--pli-pdf-muted); font: inherit; white-space: nowrap; cursor: pointer; }
-.pli-pdf-tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tabs run down the left edge as icons (each has its name as a tooltip); more than fit the height scroll. */
+.pli-pdf-tabs { flex: none; display: flex; flex-direction: column; box-sizing: border-box; width: var(--pli-pdf-rail-w); min-height: 0; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; border-right: 1px solid var(--pli-pdf-line); }
+.pli-pdf-tab { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.35rem; min-width: 2.75rem; min-height: 2.5rem; padding: 0 0.6rem; border: 0; background: transparent; color: var(--pli-pdf-muted); font: inherit; white-space: nowrap; cursor: pointer; }
+.pli-pdf-tabs .pli-pdf-tab { min-width: 0; width: 100%; padding: 0; border-left: 2px solid transparent; border-right: 2px solid transparent; }
+.pli-pdf-tabs .pli-pdf-tab span { display: none; }
 .pli-pdf-tab:hover { background: var(--pli-pdf-hover); }
-.pli-pdf-tab[aria-selected="true"] { color: var(--pli-pdf-blue); border-bottom-color: var(--pli-pdf-blue); }
-/* A narrow sidebar shows the tabs as icons (the strip is the container, not the sidebar: a container would hold the fixed menus of the thumbnails inside it) (each has its name as a tooltip); too many for the width scroll. */
-@container pli-tabs (max-width: 359px) { .pli-pdf-tab span { display: none; } }
+.pli-pdf-tabs .pli-pdf-tab[aria-selected="true"] { color: var(--pli-pdf-blue); border-left-color: var(--pli-pdf-blue); }
 .pli-pdf-sidebar-body { flex: 1; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; display: flex; flex-direction: column; }
+/* Version history is a side panel of its own elsewhere (19rem, at most 40% of its row). Inside the sidebar it fills it, and the sidebar scrolls. */
+.pli-pdf-sidebar-body > .pli-versions { box-sizing: border-box; flex: none; width: 100%; max-width: none; overflow: visible; border: 0; background: transparent; }
+/* The name box has the whole width, with Save under it, so its hint is not cut off. */
+.pli-pdf-sidebar-body .pli-version-name { flex-direction: column; }
+.pli-pdf-sidebar-body .pli-version-name input { flex: none; box-sizing: border-box; width: 100%; }
+.pli-pdf-sidebar-body .pli-version-name .pli-button { align-self: flex-end; }
 .pli-pdf-main { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .pli-pdf-right { flex: 0 0 auto; display: flex; flex-direction: column; box-sizing: border-box; width: var(--pli-pdf-right-w); max-width: 40%; min-width: 0; min-height: 0; overflow: hidden; background: var(--pli-pdf-app); border-left: 1px solid var(--pli-pdf-line); }
 .pli-pdf-right-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.15rem 0.35rem 0.15rem 0.75rem; border-bottom: 1px solid var(--pli-pdf-line); }

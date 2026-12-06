@@ -3,8 +3,8 @@ import { Users, defaultFonts, memoryVersionStorage } from "@pli.dev/core";
 import { PdfEditor, downloadBytes } from "@pli.dev/pdf-react";
 import { pdfjsRenderer } from "@pli.dev/pdf-react/pdfjs";
 import { makeSamplePdf, openPdf, type PdfDoc, type PdfSession } from "@pli.dev/pdf";
-// Vite copies the worker into the build and gives its address.
-import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+// Vite builds the worker and gives its address.
+import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url";
 import { BackToDemos } from "../BackToDemos";
 
 const YOU = { id: "you", name: "You" };

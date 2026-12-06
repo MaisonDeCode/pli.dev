@@ -51,3 +51,4 @@ export { applyDelta, canonicalJson, diffDocs, docToParagraphs, invertDelta, mapI
 export { CommentCommands, commentIdsIn, documentCommentStore, flatOffset, markCommentedText, markParagraphs, stripCommentMarks, textPosition, type AnchorState, type DeckCommentsOptions } from "./comments";
 export { type CommentsMode } from "./pptx/comments";
 export { imageSources, inlineImages, loadDeck, loadTemplate, missingFonts, replaceImageSources, resolveImages, saveDeck, storageFontSource, storeFont, storeImages, storeTemplate, type FileFailure, type PreparedDeck, type StoredFont } from "./storage";
+export { VIDEO_FILE_EXTENSIONS, VIDEO_HOSTS, VIDEO_PROVIDERS, VIDEO_PROVIDER_LABELS, fetchVideoPoster, isPlayableVideo, parseVideoUrl, placeholderPoster, posterCandidates, posterOf, safePosterUrl, videoLabel, videoLinkProblem, videoPlayerUrl, type FetchLike, type FetchedPoster, type ParseVideoOptions, type ParsedVideo } from "./video";

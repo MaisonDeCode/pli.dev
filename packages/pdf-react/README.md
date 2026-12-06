@@ -7,10 +7,10 @@ Website and documentation: [pli.dev](https://pli.dev)
 ## Install
 
 ```sh
-npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist
+npm install @pli.dev/pdf @pli.dev/pdf-react
 ```
 
-Needs `react` and `react-dom` 18 or 19 in your app. ESM only, with TypeScript types. With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names. `pdfjs-dist` 6.2.108 or later (6.x) is an optional peer dependency: you need it to show PDF pages. Serve its worker file from your own site: Pli does not fetch the pdf.js files from a CDN. Its `styles.css` already has the shared toolbar, menus and colour pickers from `@pli.dev/react`, so that is the only stylesheet to import. Entry points: `@pli.dev/pdf-react`, `@pli.dev/pdf-react/styles.css`, `@pli.dev/pdf-react/pdfjs` (the pdf.js renderer) and `@pli.dev/pdf-react/testing` (a fake renderer for your tests).
+Needs `react` and `react-dom` 18 or 19 in your app. ESM only, with TypeScript types. With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names. pdf.js, which draws the pages, is installed with this package: there is no `pdfjs-dist` to add. Serve its worker file from your own site: Pli does not fetch the pdf.js files from a CDN. Its `styles.css` already has the shared toolbar, menus and colour pickers from `@pli.dev/react`, so that is the only stylesheet to import. Entry points: `@pli.dev/pdf-react`, `@pli.dev/pdf-react/styles.css`, `@pli.dev/pdf-react/pdfjs` (the pdf.js renderer), `@pli.dev/pdf-react/pdf-worker` (the pdf.js worker) and `@pli.dev/pdf-react/testing` (a fake renderer for your tests).
 
 ## Example
 
@@ -19,7 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import { openPdf, type PdfSession } from "@pli.dev/pdf";
 import { PdfEditor } from "@pli.dev/pdf-react";
 import { pdfjsRenderer } from "@pli.dev/pdf-react/pdfjs";
-import workerSrc from "pdfjs-dist/build/pdf.worker.min.mjs?url";   // Vite; other bundlers have their own way to get the file's address
+import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url";   // Vite; see Get started in the docs for other bundlers
 import "@pli.dev/pdf-react/styles.css";
 
 export function Editor({ url }: { url: string }) {

@@ -139,13 +139,13 @@ export function FilterMenu({ session, sheetId, col, x, y, table, onClose, onCond
       else next.add(value);
       return next;
     });
-  // The A to Z and Z to A items are ticked only when the table's first level is a sort of this column by value.
+  // The ascending and descending items are ticked only when the table's first level is a sort of this column by value.
   const sorted = tbl?.sort && tbl.sort.column === name && !tbl.sort.by ? (tbl.sort.descending ? "descending" : "ascending") : undefined;
 
   return createPortal(
     <ThemedDiv ref={ref} className="pli-panel pli-panel-fixed pli-grid-filtermenu" style={style} role="dialog" aria-label={`Filter column ${tbl ? name : colName(col)}`} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-      <button type="button" className="pli-menu-item" data-active={sorted === "ascending" ? "" : undefined} onMouseDown={keepFocus} onClick={() => sort(false)}>Sort A to Z</button>
-      <button type="button" className="pli-menu-item" data-active={sorted === "descending" ? "" : undefined} onMouseDown={keepFocus} onClick={() => sort(true)}>Sort Z to A</button>
+      <button type="button" className="pli-menu-item" data-active={sorted === "ascending" ? "" : undefined} onMouseDown={keepFocus} onClick={() => sort(false)}>Sort ascending</button>
+      <button type="button" className="pli-menu-item" data-active={sorted === "descending" ? "" : undefined} onMouseDown={keepFocus} onClick={() => sort(true)}>Sort descending</button>
       {hasColors && (
         <div className="pli-grid-sortcolors" role="group" aria-label="Sort by colour">
           <div className="pli-grid-filterrule">Sort by colour (on top)</div>

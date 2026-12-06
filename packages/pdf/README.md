@@ -10,7 +10,7 @@ Website and documentation: [pli.dev](https://pli.dev)
 npm install @pli.dev/pdf
 ```
 
-To get the editor on screen too, add `@pli.dev/pdf-react` and `pdfjs-dist`: `npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist`. No peer dependencies. Runs in browsers and in Node 20 or later. ESM only, with TypeScript types. With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names.
+To get the editor on screen too, add `@pli.dev/pdf-react`: `npm install @pli.dev/pdf @pli.dev/pdf-react`. No peer dependencies. Runs in browsers and in Node 20 or later. ESM only, with TypeScript types. With pnpm, Yarn or Bun, use `pnpm add`, `yarn add` or `bun add` and the same names.
 
 ## Example
 

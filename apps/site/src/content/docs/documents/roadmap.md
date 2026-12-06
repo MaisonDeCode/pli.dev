@@ -15,6 +15,7 @@ Most of this needs real applications and devices, which the tests can't stand in
 - [ ] **Fonts in real browsers:** load fonts from the CDN in Chrome, Safari and Firefox and look at the [font picker](/platform/fonts/#the-font-picker) (names drawn in their own fonts, the stand-in switching over, text measured again when a font arrives) and at print to PDF with a Google font. The fonts were written and tested without a browser
 - [ ] **Word with Google fonts:** open a DOCX that names a Google font (`Lora`, say) in Word on a computer that doesn't have it, and see which font Word picks from the `fontTable.xml` hint (see [Fonts in files](/platform/fonts/#fonts-in-files)); also one written with `{ fonts: "office" }`
 - [ ] **Input on real devices:** IME input, Safari, Firefox and mobile keyboards, including in Capacitor
+- [ ] **Long menus in other browsers:** menus now scroll when they are taller than the window. This was tried in the built-in browser with one level of submenu, in a very short window. Still to see: a long list inside a submenu that sits inside another submenu (the template Field list), and the same in Safari and Firefox
 
 ## Later
 

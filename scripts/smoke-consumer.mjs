@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Installs the packed packages in a fresh app outside the repository, the way a person who runs `npm install @pli.dev/docs` would,
 // and builds and runs that app. The Pli packages come from tarballs on disk (nothing is published); the other packages
-// (react, vite, typescript, pdfjs-dist) come from the registry as they would for anyone.
+// (react, vite, typescript) come from the registry as they would for anyone.
 //
 //   pnpm build && pnpm release:smoke              npm and pnpm
 //   node scripts/smoke-consumer.mjs --pm npm      one package manager
@@ -54,7 +54,7 @@ try {
       name: `pli-smoke-${pm}`,
       private: true,
       type: "module",
-      dependencies: { ...direct, react: "^19.0.0", "react-dom": "^19.0.0", "pdfjs-dist": "^6.2.108" },
+      dependencies: { ...direct, react: "^19.0.0", "react-dom": "^19.0.0" },
       devDependencies: { "@types/node": "^22.0.0", "@types/react": "^19.0.0", "@types/react-dom": "^19.0.0", "@vitejs/plugin-react": "^5.0.0", jsdom: "^26.0.0", typescript: "^5.6.0", vite: "^7.0.0" },
       // The Pli packages depend on each other with ^1.0.0; point those at the tarballs too so nothing is looked up in the registry.
       overrides: direct,
@@ -98,7 +98,9 @@ try {
       if (!selector || !css.includes(selector)) throw new Error(`the built CSS has no "${selector}" from ${name}/styles.css`);
     }
     if (css.length < 20000) throw new Error(`the built CSS is only ${css.length} bytes`);
-    if (!assets.some((name) => /pdf\.worker.*\.mjs$/.test(name))) throw new Error("the pdf.js worker was not copied to the build");
+    // The worker Vite built from `@pli.dev/pdf-react/pdf-worker`: pdf.js is over a megabyte, so a small file means it was shaken away.
+    const worker = assets.find((name) => /pdf-worker.*\.m?js$/.test(name));
+    if (!worker || readFileSync(join(app, "dist/assets", worker)).length < 500000) throw new Error("the pdf.js worker is not in the build");
     console.log(`\n${pm}: ok (${assets.length} assets, ${(css.length / 1024).toFixed(0)} KB of CSS)`);
   }
   ok = true;

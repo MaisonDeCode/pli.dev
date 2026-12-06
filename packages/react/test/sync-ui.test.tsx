@@ -91,6 +91,23 @@ describe("the connection indicator", () => {
     expect(host.querySelector(".pli-sync")).toBeNull();
   });
 
+  // The group of actions is what the title row pushes to its right edge, so being in it is what puts Saved over there.
+  it("sits on the right of the title row, before the buttons", () => {
+    const { sync } = fakeSync();
+    act(() => root.render(<PliDocument session={session()} sync={sync} actions={<button type="button">Mine</button>} />));
+    const actions = host.querySelector(".pli-titlebar > .pli-actions:not(.pli-actions-start)")!;
+    expect(actions.firstElementChild?.classList.contains("pli-sync")).toBe(true);
+    expect(actions.textContent).toContain("Mine");
+  });
+
+  it("is at the right edge of the title row when there are no buttons", () => {
+    const { sync } = fakeSync();
+    act(() => root.render(<PliDocument session={session()} sync={sync} />));
+    const row = host.querySelector(".pli-titlebar")!;
+    expect(row.lastElementChild?.classList.contains("pli-actions")).toBe(true);
+    expect([...row.lastElementChild!.children].map((c) => c.className)).toEqual(["pli-sync"]);
+  });
+
   it("can be used on its own", () => {
     act(() => root.render(<SyncIndicator status="saving" />));
     expect(host.querySelector(".pli-sync")?.getAttribute("role")).toBe("status");

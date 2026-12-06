@@ -1182,8 +1182,9 @@ export function PliDocument({
                     placeholder="Untitled"
                     onChange={(e) => session.setTitle(e.target.value)}
                   />
-                  {sync && <SyncIndicator status={syncState.status} unsynced={syncState.unsynced} />}
                   <div className="pli-actions">
+                    {/* Saved sits with what is on the right: beside the people and buttons, or at the edge when there are none. */}
+                    {sync && <SyncIndicator status={syncState.status} unsynced={syncState.unsynced} />}
                     {room && <PresenceBar peers={peers} you={comments?.users.current} />}
                     {session.suggestionsEnabled && (
                       <>

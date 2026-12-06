@@ -26,15 +26,16 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/** A fully transparent PNG of the given size in pixels: what stands in for a picture that has no raster version. */
-export function transparentPng(width = 1, height = 1): Uint8Array {
+/** A PNG from RGBA pixels (`width * height * 4` bytes, row by row). */
+export function rgbaPng(width: number, height: number, pixels: Uint8Array): Uint8Array {
   const header = new Uint8Array(13);
   const view = new DataView(header.buffer);
   view.setUint32(0, width);
   view.setUint32(4, height);
   header[8] = 8; // bit depth
   header[9] = 6; // RGBA
-  const rows = new Uint8Array((1 + width * 4) * height); // each row: filter byte 0, then zeros
+  const rows = new Uint8Array((1 + width * 4) * height); // each row: filter byte 0, then its pixels
+  for (let y = 0; y < height; y++) rows.set(pixels.subarray(y * width * 4, (y + 1) * width * 4), y * (1 + width * 4) + 1);
   const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", zlibSync(rows)), chunk("IEND", new Uint8Array(0))];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
@@ -43,4 +44,9 @@ export function transparentPng(width = 1, height = 1): Uint8Array {
     at += p.length;
   }
   return out;
+}
+
+/** A fully transparent PNG of the given size in pixels: what stands in for a picture that has no raster version. */
+export function transparentPng(width = 1, height = 1): Uint8Array {
+  return rgbaPng(width, height, new Uint8Array(width * height * 4));
 }

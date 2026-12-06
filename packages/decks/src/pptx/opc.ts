@@ -36,6 +36,9 @@ export const REL = {
   viewProps: `${REL_BASE}/viewProps`,
   tableStyles: `${REL_BASE}/tableStyles`,
   image: `${REL_BASE}/image`,
+  video: `${REL_BASE}/video`,
+  /** PowerPoint 2010+: the media part a `p14:media` points at (the same file as the `video` relationship). */
+  media: "http://schemas.microsoft.com/office/2007/relationships/media",
   hyperlink: `${REL_BASE}/hyperlink`,
   chart: `${REL_BASE}/chart`,
   package: `${REL_BASE}/package`,

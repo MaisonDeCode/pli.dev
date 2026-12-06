@@ -488,3 +488,25 @@
 .pli-deck-preview { display: flex; }
 .pli-deck-preview-editor { flex: 1; min-width: 0; }
 .pli-deck-slideshow:disabled { opacity: 0.5; cursor: default; }
+
+/* ---- Video ---------------------------------------------------------------------------------------------------- */
+.pli-deck-video { position: absolute; inset: 0; background: #14161a; }
+.pli-deck-video-badge { position: absolute; left: 50%; top: 50%; width: clamp(28px, 14%, 96px); aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.4)); }
+.pli-deck-video-play { position: absolute; inset: 0; z-index: 3; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.pli-deck-video-play:hover .pli-deck-video-badge { transform: translate(-50%, -50%) scale(1.08); }
+.pli-deck-video-play:focus-visible { outline: 3px solid var(--pli-deck-blue); outline-offset: -3px; }
+.pli-deck-video-open { position: absolute; right: 8px; bottom: 8px; z-index: 3; padding: 4px 10px; border-radius: 4px; background: rgba(0, 0, 0, 0.7); color: #fff; font: 500 13px/1.3 system-ui, sans-serif; text-decoration: none; }
+.pli-deck-video-layer { position: absolute; z-index: 6; background: #000; }
+.pli-deck-video-live { position: absolute; inset: 0; z-index: 4; background: #000; }
+.pli-deck-video-frame, .pli-deck-video-file { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #000; }
+.pli-deck-video-file { object-fit: contain; }
+.pli-deck-video-stop { position: absolute; top: 6px; right: 6px; z-index: 5; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.65); color: #fff; font: 600 18px/26px system-ui, sans-serif; cursor: pointer; opacity: 0; transition: opacity 120ms; }
+.pli-deck-video-live:hover .pli-deck-video-stop, .pli-deck-video-stop:focus-visible { opacity: 1; }
+.pli-deck-video-trouble { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 16px 24px; background: rgba(20, 22, 26, 0.94); color: #fff; font: 14px/1.45 system-ui, sans-serif; text-align: center; }
+.pli-deck-video-trouble p { margin: 4px 0; max-width: 46ch; }
+.pli-deck-video-trouble a { color: #8ab4f8; margin-right: 12px; }
+.pli-deck-video-dialog { display: flex; flex-direction: column; gap: 10px; width: min(400px, 100%); min-width: 0; box-sizing: border-box; }
+.pli-deck-video-dialog .pli-field-row { grid-template-columns: 8.5rem minmax(0, 1fr); }
+.pli-deck-video-error { margin: 0; color: var(--pli-danger, #d93025); }
+.pli-deck-video-url { word-break: break-all; }
+@media (prefers-reduced-motion: reduce) { .pli-deck-video-play:hover .pli-deck-video-badge { transform: translate(-50%, -50%); } }

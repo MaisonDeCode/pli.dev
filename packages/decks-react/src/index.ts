@@ -16,3 +16,4 @@ export { ChartView } from "./ChartView";
 export { MotionPanel, reshape as reshapeAnimation, type MotionPanelProps } from "./MotionPanel";
 export { AnimationOverlay, type AnimationOverlayProps } from "./AnimationOverlay";
 export { StepPlayer, elementLabel, describeAnimation, framesOf, posesFor, prefersReducedMotion, useMotionPreview, useStepPlayer, type MotionPreview, type StepPlayerOptions } from "./motion";
+export { VideoDialog, VideoOptionsProvider, EMBED_SANDBOX, posterFromFile, resolveVideoOptions, useVideoOptions, videoCspHosts, type PliDeckVideoOptions, type ResolvedVideoOptions, type VideoDialogResult, type VideoPlayerProps } from "./video";

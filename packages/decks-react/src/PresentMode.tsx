@@ -396,7 +396,7 @@ export function PresentMode({ session, start = 0, onExit, onOpenPresenterWindow,
       data-direction={tr?.direction ?? "right"}
       style={{ ...(tr ? ({ "--pli-deck-dur": `${tr.duration ?? 700}ms` } as CSSProperties) : null), width: deckW * k, height: deckH * k }}
     >
-      <SlideView scene={s} scale={k} links poses={layerPoses} label={`Slide ${index + 1}`} />
+      <SlideView scene={s} scale={k} links playable poses={layerPoses} label={`Slide ${index + 1}`} />
     </div>
   );
 
@@ -413,7 +413,7 @@ export function PresentMode({ session, start = 0, onExit, onOpenPresenterWindow,
         }
       }}
       onClick={(e) => {
-        if ((e.target as HTMLElement).closest("a, button, .pli-deck-present-bar")) return;
+        if ((e.target as HTMLElement).closest("a, button, .pli-deck-present-bar, .pli-deck-video-live")) return;
         next();
       }}
     >
@@ -464,8 +464,8 @@ export function PresentMode({ session, start = 0, onExit, onOpenPresenterWindow,
       {presenter ? (
         <div className="pli-deck-presenter">
           <div className="pli-deck-presenter-main">
-            <div className="pli-deck-presenter-current" onClick={next}>
-              <SlideView scene={scene} scale={Math.max(0.1, Math.min(size.w * 0.6, ((size.h - 160) * deckW) / deckH) / deckW)} links poses={poses} label="Current slide" />
+            <div className="pli-deck-presenter-current" onClick={(e) => { if (!(e.target as HTMLElement).closest("a, button, .pli-deck-video-live")) next(); }}>
+              <SlideView scene={scene} scale={Math.max(0.1, Math.min(size.w * 0.6, ((size.h - 160) * deckW) / deckH) / deckW)} links playable poses={poses} label="Current slide" />
               {(blank || ended) && <div className="pli-deck-presenter-flag">{ended ? "End of presentation" : blank === "black" ? "Screen is black" : "Screen is white"}</div>}
             </div>
             <div className="pli-deck-presenter-side">

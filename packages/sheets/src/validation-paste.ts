@@ -54,7 +54,7 @@ export interface PasteContext {
   /** The operation can't be done in part: it is refused as a whole if a cell breaks a stop rule. */
   whole?: boolean;
   /** A copy or move: where the cells came from, so a cell that was already invalid there isn't blamed again. */
-  from?: { sheet: string; dRow: number; dCol: number };
+  from?: { sheet: string; dRow: number; dCol: number; /** Where a written cell came from when the shift isn't the same for every cell (hidden rows and columns were skipped). */ at?: (row: number, col: number) => { row: number; col: number } };
   /** A sort: values that were invalid in the range before are only moved about, so they aren't blamed again. */
   samePlace?: boolean;
 }

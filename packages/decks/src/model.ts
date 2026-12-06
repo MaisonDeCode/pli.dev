@@ -308,6 +308,28 @@ export interface ImageElement extends ElementBase {
   shadow?: Shadow | null;
 }
 
+/** Where a video comes from. `file` is a direct link to a video file the browser can play (`.mp4`, `.webm`…). */
+export type VideoProvider = "youtube" | "vimeo" | "file";
+
+/**
+ * A video that lives at a link: a YouTube or Vimeo page, or a video file on the web. The deck keeps the link, a still
+ * picture to show until it plays (and wherever it can't play: a thumbnail, a PDF, a PowerPoint file), and the frame.
+ * The link is checked when the element is made, when a deck is loaded and when a PowerPoint file is read, so it is always
+ * a `https:` address (`http:` for a direct file) and never a script.
+ */
+export interface VideoElement extends ElementBase {
+  type: "video";
+  provider: VideoProvider;
+  /** The address of the video: YouTube's watch address, Vimeo's page address, or the file's. See `parseVideoUrl`. */
+  url: string;
+  /** The picture shown before it plays: a `data:` URI or an `https:` address. Unset shows a plain placeholder. */
+  poster?: string;
+  /** Where playback starts, in seconds. */
+  start?: number;
+  line?: Line | null;
+  shadow?: Shadow | null;
+}
+
 export interface TableCell {
   paragraphs: Paragraph[];
   fill?: Fill | null;
@@ -449,7 +471,7 @@ export interface GroupElement extends ElementBase {
   children: Element[];
 }
 
-export type Element = ShapeElement | ImageElement | TableElement | ChartElement | GroupElement;
+export type Element = ShapeElement | ImageElement | VideoElement | TableElement | ChartElement | GroupElement;
 
 // ---- Masters, layouts and slides --------------------------------------------------------------------------------
 
@@ -627,5 +649,6 @@ export const SLIDE_SIZES: Record<string, SlideSize> = {
 export const isShape = (e: Element): e is ShapeElement => e.type === "shape";
 export const isImage = (e: Element): e is ImageElement => e.type === "image";
 export const isTable = (e: Element): e is TableElement => e.type === "table";
+export const isVideo = (e: Element): e is VideoElement => e.type === "video";
 export const isChart = (e: Element): e is ChartElement => e.type === "chart";
 export const isGroup = (e: Element): e is GroupElement => e.type === "group";

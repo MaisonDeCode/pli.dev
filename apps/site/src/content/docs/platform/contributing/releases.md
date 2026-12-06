@@ -27,7 +27,7 @@ Install one engine and its editor for each product you use:
 npm install @pli.dev/docs @pli.dev/react                    # Documents
 npm install @pli.dev/sheets @pli.dev/sheets-react           # Sheets
 npm install @pli.dev/decks @pli.dev/decks-react             # Decks
-npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist      # PDF
+npm install @pli.dev/pdf @pli.dev/pdf-react                 # PDF
 ```
 
 `@pli.dev/core` comes with each of them. Install it yourself as well if your code imports from it. [Package names](/platform/package-names/) has the details.
@@ -128,6 +128,6 @@ Before a release also look through the changesets that went into it: is each one
 | **TypeScript** | The types are written and checked with TypeScript 5.6, with `strict` on. Use a `moduleResolution` of `bundler`, `node16` or `nodenext`, so that TypeScript reads each package's `exports`. The engine packages need only the ES2022 library; the React packages also use the DOM library. |
 | **Module format** | ESM only, with no CommonJS build. In Node, use `import` (or `await import()` from CommonJS code). Every bundler reads ESM. |
 | **Side effects** | The packages are side-effect free, so a bundler can drop what you do not use. The one exception is CSS: the `styles.css` files are marked as having side effects, so import them as `import "@pli.dev/react/styles.css"` and they are kept. |
-| **pdf.js** | `pdfjs-dist` 6.2.108 or later in the 6.x line, as an optional peer dependency of `@pli.dev/pdf-react`. Version 5 is not supported: 5.6.83 and later 5.x have a high-severity security advisory that only 6.2.108 fixes, and the 5.x before that were not tried with this release. pdf.js 6 itself needs Node 22.13 or later when it runs in Node (tests, servers that render pages); in a browser, nothing changes. |
+| **pdf.js** | `pdfjs-dist` 6.2.108 or later in the 6.x line, a dependency of `@pli.dev/pdf-react` (an optional peer dependency before 1.5.0). Version 5 is not supported: 5.6.83 and later 5.x have a high-severity security advisory that only 6.2.108 fixes, and the 5.x before that were not tried with this release. pdf.js 6 itself needs Node 22.13 or later when it runs in Node (tests, servers that render pages); in a browser, nothing changes. |
 
 For the fonts, files and platforms of each editor, see its own section: [Documents](/documents/), [Sheets](/sheets/), [Decks](/decks/) and [PDF](/pdf/).

@@ -53,7 +53,7 @@ It is one pnpm workspace (`pnpm-workspace.yaml`): `packages/*`, `apps/*`, `examp
 | `@pli.dev/react` | `core`, `docs` |
 | `@pli.dev/sheets-react` | `core`, `sheets`, `react` |
 | `@pli.dev/decks-react` | `core`, `decks`, `react` |
-| `@pli.dev/pdf-react` | `core`, `pdf`, `react`, and `pdfjs-dist` (optional) to draw pages |
+| `@pli.dev/pdf-react` | `core`, `pdf`, `react`, and `pdfjs-dist` to draw pages |
 
 Nothing in an engine imports from a React package, and no editor imports from another editor. The tool that checks this before a release is described in [Releases and versioning](/platform/contributing/releases/).
 

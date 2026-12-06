@@ -57,6 +57,7 @@ import {
   writeClipboard,
   type MoveHow,
 } from "./actions";
+import { VideoDialog, VideoOptionsProvider, posterFromFile, resolveVideoOptions, type PliDeckVideoOptions, type VideoDialogResult } from "./video";
 import { makePdf, makePotx, makePptx, openPptx, presetGroups } from "./engine";
 import { PeopleBar, RemoteLayer, caretOf, peersBySlide, presentersOf, publishPresence, useDeckCollab, type CommentsProp, type SyncProp } from "./collab";
 import { CommentPins, DeckCommentsPanel, commentHighlights, openCounts, useThreads, type CommentDraft } from "./comments";
@@ -86,6 +87,13 @@ export interface PliDeckProps {
   onDownload?: DownloadHandler;
   /** Turns a picture file into the address stored in the slide (your storage); otherwise pictures are embedded as data. */
   uploadImage?: (file: File) => Promise<string> | string;
+  /**
+   * Video from a link (Insert > Video: YouTube, Vimeo or a link to a video file). Left out, all three kinds work and play inline.
+   * `false` takes the menu item away and stops videos playing (a video shows its poster and a link to it), for apps that
+   * can't allow other sites' players. An object chooses which kinds of link work, supplies your own player
+   * (`renderPlayer`), an upload for video files (`upload`) and how posters are fetched (`poster`). See `PliDeckVideoOptions`.
+   */
+  video?: false | PliDeckVideoOptions;
   /** Options for the PDF export, such as `rasterize` (SVG to PNG) and `fonts` (which win over what the registry fetches). */
   pdf?: import("@pli.dev/decks").DeckPdfOptions;
   /**
@@ -168,7 +176,7 @@ const safeName = (t: string) => (t.trim() || "Untitled").replace(/[\\/:*?"<>|]+/
 /** A context menu: its items are listed now, or (for the canvas, where the click itself changes the selection, so the items must follow it) made each time it is drawn. */
 type ContextMenuState = Omit<ContextMenuBase, "items"> & { items: MenuEntry[] | "canvas" };
 type Panel = "theme" | "transition" | "format" | "motion" | "comments" | "history" | null;
-type Dialogs = null | "link" | "background" | "pagesetup" | "imageurl" | "wordcount" | "chart";
+type Dialogs = null | "link" | "background" | "pagesetup" | "imageurl" | "wordcount" | "chart" | "video" | "videolink";
 
 /** The bar over an older version. It waits until the history lists that version (a history that was just made loads its list first), and goes back if the version is gone. */
 function PreviewBar({ history, version, onBack }: { history: VersionHistory<Deck, DeckOp>; version: NamedVersion<Deck>; onBack: () => void }) {
@@ -193,7 +201,7 @@ export function plainError(e: unknown): string {
  */
 const OPEN_ACCEPT = ".json,.pli,.pptx,.potx,application/json";
 
-export function PliDeck({ session, readOnly = false, menu = true, toolbar = true, notes = true, onDownload: onDownloadProp, uploadImage, pdf, fonts: fontsProp, onOpenPresenterWindow, actions, startActions, endActions, theme, room, users, comments, sync, history, versions, autoSaveVersions, extraMenus, menuLabels, filePicker, className }: PliDeckProps) {
+export function PliDeck({ session, readOnly = false, menu = true, toolbar = true, notes = true, onDownload: onDownloadProp, uploadImage, video, pdf, fonts: fontsProp, onOpenPresenterWindow, actions, startActions, endActions, theme, room, users, comments, sync, history, versions, autoSaveVersions, extraMenus, menuLabels, filePicker, className }: PliDeckProps) {
   useDeckRevision(session);
   const deck = session.deck;
   const collab = useDeckCollab(session, { room, users, comments, sync });
@@ -298,6 +306,8 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
   const rootRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const imageRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLInputElement>(null);
+  const videoOptions = useMemo(() => resolveVideoOptions(video), [video]);
   /** The empty picture placeholder the file chooser was opened from, so that the choice goes into it. */
   const pickRef = useRef<string | null>(null);
   const [title, setTitle] = useState(deck.title);
@@ -569,6 +579,32 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
     if (!filePicker) return void imageRef.current?.click();
     void pickWith(filePicker, { purpose: "image", accept: "image/*", multiple: true, label: "Insert a picture" }).then((files) => (files.length ? addFiles(files) : undefined), (e) => setNotice(plainError(e)));
   };
+  /** Adds a video from the link a person gave (a YouTube or Vimeo address, or a video file's). */
+  const insertVideo = (r: VideoDialogResult) =>
+    attempt(() => {
+      const el = session.addVideo(owner, r.url, {}, { ...(r.poster ? { poster: r.poster } : {}), ...(r.title ? { alt: r.title } : {}), ...(r.start ? { start: r.start } : {}) }, { providers: videoOptions.providers });
+      setSelection(session, { ...session.selection, elements: [el.id] });
+    });
+  /** Puts a video file the person chose through the app's upload and adds it from the address that comes back. */
+  const addVideoFile = async (file: File | undefined) => {
+    if (!file || readOnly || !videoOptions.upload || !slideId) return;
+    try {
+      const url = await videoOptions.upload(file);
+      const poster = await posterFromFile(file);
+      try {
+        const el = session.addVideo(owner, url, {}, { ...(poster ? { poster } : {}), alt: file.name.replace(/\.[^.]+$/, "") }, { providers: videoOptions.providers });
+        setSelection(session, { ...session.selection, elements: [el.id] });
+      } catch {
+        throw new Error("The uploaded video's address has to end in .mp4, .webm or another video file type, and be a web (https) address.");
+      }
+    } catch (e) {
+      setNotice(plainError(e));
+    }
+  };
+  const chooseVideoFile = () => {
+    if (!filePicker) return void videoRef.current?.click();
+    void pickWith(filePicker, { purpose: "import", accept: "video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.m4v,.webm,.ogv,.mov", multiple: false, label: "Upload a video" }).then((files) => addVideoFile(files[0]), (e) => setNotice(plainError(e)));
+  };
   /** Asks for a presentation to open. */
   const chooseOpen = () => {
     if (!filePicker) return void fileRef.current?.click();
@@ -674,6 +710,7 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
   };
   const tableSel = selectedEls.length === 1 && selectedEls[0]!.kind === "table" ? selectedEls[0]! : null;
   const chartSel = selectedEls.length === 1 && selectedEls[0]!.kind === "chart" ? selectedEls[0]! : null;
+  const videoSel = selectedEls.length === 1 && selectedEls[0]!.kind === "video" ? selectedEls[0]! : null;
   const tableMenu = (): MenuEntry[] => {
     const id = tableSel?.id;
     const r = cellRange ?? { r1: 0, c1: 0, r2: 0, c2: 0 };
@@ -797,6 +834,10 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
             { label: "Upload from computer…", onSelect: () => chooseImages() },
             { label: "By URL…", onSelect: () => setDialog("imageurl") },
           ] },
+          ...(videoOptions.enabled ? [{ label: "Video", items: [
+            { label: "From a link…", onSelect: () => setDialog("video") },
+            ...(videoOptions.upload ? [{ label: "Upload from computer…", onSelect: () => chooseVideoFile() }] : []),
+          ] } as MenuEntry] : []),
           { label: "Text box", onSelect: () => setTool({ type: "text" }) },
           { label: "Shape", items: shapeItems() },
           { label: "Animation", disabled: readOnly || !hasSel || !!themeEdit, onSelect: () => openMotion(true) },
@@ -1039,6 +1080,9 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
   const imageFileInput = (
     <input ref={imageRef} type="file" accept="image/*" multiple hidden aria-label="Upload picture" onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
   );
+  const videoFileInput = videoOptions.upload ? (
+    <input ref={videoRef} type="file" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.m4v,.webm,.ogv,.mov" hidden aria-label="Upload video" onChange={(e) => { void addVideoFile(e.target.files?.[0]); e.target.value = ""; }} />
+  ) : null;
   const openInput = (
     <input ref={fileRef} type="file" accept={OPEN_ACCEPT} hidden aria-label="Open presentation" onChange={(e) => { void openFile(e.target.files?.[0]); e.target.value = ""; }} />
   );
@@ -1053,6 +1097,7 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
   return (
     <FontsProvider fonts={fonts}>
      <FilePickerProvider picker={filePicker}>
+     <VideoOptionsProvider video={video}>
      <ThemeContext.Provider value={forcedTheme(theme)}>
       <div
         ref={rootRef}
@@ -1288,7 +1333,7 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
           {panel === "history" && versionHistory && (
             <VersionHistoryPanel history={versionHistory} activeId={previewing?.id ?? null} onPreview={setPreviewing} onRestored={() => setPreviewing(null)} onClose={() => setPanel(null)} />
           )}
-          {panel === "format" && ctx && <FormatPanel session={session} owner={owner} ctx={ctx} selection={selectedEls} readOnly={readOnly} onClose={() => setPanel(null)} onChartOptions={() => setDialog("chart")} />}
+          {panel === "format" && ctx && <FormatPanel session={session} owner={owner} ctx={ctx} selection={selectedEls} readOnly={readOnly} onClose={() => setPanel(null)} onChartOptions={() => setDialog("chart")} onVideoOptions={() => setDialog("videolink")} />}
         </div>
 
         {present && <PresentMode session={session} start={present.start} presenter={present.presenter} onExit={() => { setPresent(null); setShowAt(null); }} onOpenPresenterWindow={onOpenPresenterWindow} onPosition={setShowAt} following={followed ? { slide: followed.slide, step: followed.step } : null} />}
@@ -1326,6 +1371,18 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
             onClose={() => setDialog(null)}
           />
         )}
+        {dialog === "video" && videoOptions.enabled && <VideoDialog options={videoOptions} onApply={insertVideo} onClose={() => setDialog(null)} />}
+        {dialog === "videolink" && videoSel && !readOnly && (() => {
+          const raw = session.element(owner, videoSel.id);
+          return raw.type === "video" ? (
+            <VideoDialog
+              initial={raw}
+              options={videoOptions}
+              onApply={(r) => attempt(() => session.updateVideo(owner, raw.id, { url: r.url, ...(r.poster ? { poster: r.poster } : {}), ...(r.title && !raw.alt ? { alt: r.title } : {}), start: r.start }, { providers: videoOptions.providers }))}
+              onClose={() => setDialog(null)}
+            />
+          ) : null;
+        })()}
         {dialog === "wordcount" && <WordCountDialog deck={deck} onClose={() => setDialog(null)} />}
         {dialog === "chart" && chartSel && scene && !readOnly && (() => {
           const raw = session.element(owner, chartSel.id);
@@ -1333,9 +1390,11 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
         })()}
         {ctxMenu && <ContextMenu menu={{ ...ctxMenu, items: ctxMenu.items === "canvas" ? canvasMenu() : ctxMenu.items }} onClose={() => setCtxMenu(null)} />}
         {imageFileInput}
+        {videoFileInput}
         {openInput}
       </div>
      </ThemeContext.Provider>
+     </VideoOptionsProvider>
      </FilePickerProvider>
     </FontsProvider>
   );
@@ -1357,6 +1416,7 @@ export function PliDeck({ session, readOnly = false, menu = true, toolbar = true
     ];
     if (tableSel) items.push("separator", { label: "Table", items: tableMenu() });
     if (chartSel) items.push("separator", { label: "Chart options…", disabled: readOnly, onSelect: () => setDialog("chart") });
+    if (videoSel) items.push("separator", { label: "Video link…", disabled: readOnly || !videoOptions.enabled, onSelect: () => setDialog("videolink") });
     items.push("separator", themeEdit ? { label: "Close master view", onSelect: () => leaveTheme() } : { label: "Edit master / layout…", disabled: readOnly, onSelect: () => enterTheme() });
     return items;
   }

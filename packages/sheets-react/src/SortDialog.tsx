@@ -156,8 +156,8 @@ export function SortDialog({ open, title = "Sort", columns, plainColumns, header
                   <select aria-label={`Order, level ${i + 1}`} value={r.down ? "down" : "up"} onChange={(e) => set(i, { down: e.target.value === "down" })}>
                     {r.on === "value" ? (
                       <>
-                        <option value="up">A to Z</option>
-                        <option value="down">Z to A</option>
+                        <option value="up">Ascending</option>
+                        <option value="down">Descending</option>
                       </>
                     ) : (
                       <>

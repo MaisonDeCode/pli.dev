@@ -120,7 +120,7 @@ describe("fromPptx robustness", () => {
     expect(warnings.some((w) => /chart/i.test(w))).toBe(true);
     expect(warnings.some((w) => /SmartArt/i.test(w))).toBe(true);
     expect(warnings.some((w) => /embedded object/i.test(w))).toBe(true);
-    expect(warnings.some((w) => /audio\/video/i.test(w))).toBe(true);
+    expect(warnings.some((w) => /video stored in the file/i.test(w))).toBe(true);
     // the OLE object, the video poster and the mc fallback picture all became images
     expect(first(deck).filter((e) => e.type === "image")).toHaveLength(3);
     expect(first(deck).some((e) => e.type === "shape" && e.name === "Plain")).toBe(true);

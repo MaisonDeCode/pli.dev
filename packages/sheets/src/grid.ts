@@ -1,5 +1,30 @@
-import { MAX_COLS, MAX_ROWS } from "./model";
+import { MAX_COLS, MAX_ROWS, type Sheet } from "./model";
 import type { Bounds, CellPos } from "./address";
+import { hiddenIndexes } from "./visible";
+
+/** What the keys step over: the hidden rows and columns of a sheet. Leave it out and nothing is skipped. */
+export type Hiding = Pick<Sheet, "rows" | "columns">;
+
+const NONE: ReadonlySet<number> = new Set();
+const sets = new WeakMap<readonly number[], ReadonlySet<number>>();
+function hiddenSet(h: Hiding | undefined, axis: "row" | "col"): ReadonlySet<number> {
+  if (!h) return NONE;
+  const list = hiddenIndexes(h, axis);
+  if (!list.length) return NONE;
+  let hit = sets.get(list);
+  if (!hit) sets.set(list, (hit = new Set(list)));
+  return hit;
+}
+
+/**
+ * The first row (or column) after `n` going in `dir` that is inside `lo` to `hi` and not hidden, or null when there is none.
+ * `n` itself is not looked at, and may be outside `lo` to `hi` (or hidden itself).
+ */
+function after(h: Hiding | undefined, axis: "row" | "col", n: number, dir: 1 | -1, lo: number, hi: number): number | null {
+  const hidden = hiddenSet(h, axis);
+  for (let i = n + dir; i >= lo && i <= hi; i += dir) if (!hidden.has(i)) return i;
+  return null;
+}
 
 /**
  * What is selected in a grid: a rectangle from `anchor` to `focus`. The anchor is the active cell, where typing
@@ -51,16 +76,33 @@ export function isSingleCell(sel: GridSelection): boolean {
   return sel.anchor.row === sel.focus.row && sel.anchor.col === sel.focus.col;
 }
 
-export function wholeColumns(from: number, to: number, activeRow = 1): GridSelection {
-  return { anchor: { row: activeRow, col: from }, focus: { row: MAX_ROWS, col: to } };
+/**
+ * The selection with its active cell moved off a hidden row or column: to the first cell inside the selection that is shown
+ * (the selection itself doesn't change, since it can run over hidden cells). The same selection comes back when the active cell is shown.
+ */
+export function withShownActive(sel: GridSelection, hiding: Hiding | undefined): GridSelection {
+  if (!hiding) return sel;
+  const here = activeCell(sel);
+  const rows = hiddenSet(hiding, "row");
+  const cols = hiddenSet(hiding, "col");
+  if (!rows.has(here.row) && !cols.has(here.col)) return sel;
+  const b = selectionBounds(sel);
+  const row = rows.has(here.row) ? after(hiding, "row", b.r1 - 1, 1, b.r1, b.r2) : here.row;
+  const col = cols.has(here.col) ? after(hiding, "col", b.c1 - 1, 1, b.c1, b.c2) : here.col;
+  if (row === null || col === null) return sel;
+  return { ...sel, active: { row, col } };
 }
 
-export function wholeRows(from: number, to: number, activeCol = 1): GridSelection {
-  return { anchor: { row: from, col: activeCol }, focus: { row: to, col: MAX_COLS } };
+export function wholeColumns(from: number, to: number, activeRow = 1, hiding?: Hiding): GridSelection {
+  return withShownActive({ anchor: { row: activeRow, col: from }, focus: { row: MAX_ROWS, col: to } }, hiding);
 }
 
-export function selectAll(): GridSelection {
-  return { anchor: { row: 1, col: 1 }, focus: { row: MAX_ROWS, col: MAX_COLS } };
+export function wholeRows(from: number, to: number, activeCol = 1, hiding?: Hiding): GridSelection {
+  return withShownActive({ anchor: { row: from, col: activeCol }, focus: { row: to, col: MAX_COLS } }, hiding);
+}
+
+export function selectAll(hiding?: Hiding): GridSelection {
+  return withShownActive({ anchor: { row: 1, col: 1 }, focus: { row: MAX_ROWS, col: MAX_COLS } }, hiding);
 }
 
 export const spansColumns = (b: Bounds) => b.r1 === 1 && b.r2 === MAX_ROWS;
@@ -72,56 +114,105 @@ function clampPos(row: number, col: number): CellPos {
   return { row: Math.min(MAX_ROWS, Math.max(1, row)), col: Math.min(MAX_COLS, Math.max(1, col)) };
 }
 
-/** One cell in a direction, staying on the sheet. */
-export function step(pos: CellPos, dir: Direction, amount = 1): CellPos {
+/** The cell one step on from `pos` in a direction that is shown, or null at the edge of the sheet (or when everything beyond is hidden). */
+function nextShown(pos: CellPos, dir: Direction, hiding: Hiding | undefined): CellPos | null {
   const [dr, dc] = STEP[dir];
-  return clampPos(pos.row + dr * amount, pos.col + dc * amount);
+  if (dr) {
+    const row = after(hiding, "row", pos.row, dr as 1 | -1, 1, MAX_ROWS);
+    return row === null ? null : { row, col: pos.col };
+  }
+  const col = after(hiding, "col", pos.col, dc as 1 | -1, 1, MAX_COLS);
+  return col === null ? null : { row: pos.row, col };
+}
+
+/** One cell in a direction, staying on the sheet. With `hiding`, hidden rows and columns are stepped over (each step is a shown one). */
+export function step(pos: CellPos, dir: Direction, amount = 1, hiding?: Hiding): CellPos {
+  if (!hiding) {
+    const [dr, dc] = STEP[dir];
+    return clampPos(pos.row + dr * amount, pos.col + dc * amount);
+  }
+  let cur = pos;
+  for (let i = 0; i < amount; i++) {
+    const next = nextShown(cur, dir, hiding);
+    if (!next) break;
+    cur = next;
+  }
+  return cur;
 }
 
 /**
  * Where Ctrl+arrow goes, as in Excel: from a cell with something next to it in that direction, to the end of that
- * run of filled cells; otherwise to the next filled cell; otherwise to the edge of the sheet.
+ * run of filled cells; otherwise to the next filled cell; otherwise to the edge of the sheet. With `hiding`, hidden rows and
+ * columns aren't there: the run goes over them and the move ends on a shown cell.
  */
-export function jump(pos: CellPos, dir: Direction, filled: (row: number, col: number) => boolean): CellPos {
-  const [dr, dc] = STEP[dir];
+export function jump(pos: CellPos, dir: Direction, filled: (row: number, col: number) => boolean, hiding?: Hiding): CellPos {
   const at = (p: CellPos) => filled(p.row, p.col);
-  const edge = (p: CellPos) => (dir === "up" ? p.row === 1 : dir === "down" ? p.row === MAX_ROWS : dir === "left" ? p.col === 1 : p.col === MAX_COLS);
-  let cur = pos;
-  if (edge(cur)) return cur;
-  let next = clampPos(cur.row + dr, cur.col + dc);
+  const nx = (p: CellPos) => nextShown(p, dir, hiding);
   // The search is bounded by the sheet; callers' `filled` is cheap for the empty stretches (sparse lookups).
-  if (at(cur) && at(next)) {
-    while (!edge(next) && at(clampPos(next.row + dr, next.col + dc))) next = clampPos(next.row + dr, next.col + dc);
+  let next = nx(pos);
+  if (!next) return pos;
+  if (at(pos) && at(next)) {
+    for (let m = nx(next); m && at(m); m = nx(next)) next = m;
     return next;
   }
-  cur = next;
-  while (!at(cur) && !edge(cur)) cur = clampPos(cur.row + dr, cur.col + dc);
+  let cur = next;
+  while (!at(cur)) {
+    const m = nx(cur);
+    if (!m) break;
+    cur = m;
+  }
   return cur;
 }
 
 /** The selection after an arrow key: moves the active cell, or with `extend` the focus. */
-export function moveSelection(sel: GridSelection, dir: Direction, options: { extend?: boolean; filled?: (row: number, col: number) => boolean; amount?: number } = {}): GridSelection {
+export function moveSelection(sel: GridSelection, dir: Direction, options: { extend?: boolean; filled?: (row: number, col: number) => boolean; amount?: number; hiding?: Hiding } = {}): GridSelection {
   const from = options.extend ? sel.focus : sel.anchor;
-  const to = options.filled ? jump(from, dir, options.filled) : step(from, dir, options.amount ?? 1);
+  const to = options.filled ? jump(from, dir, options.filled, options.hiding) : step(from, dir, options.amount ?? 1, options.hiding);
   return options.extend ? { anchor: sel.anchor, focus: to } : caret(to);
 }
 
-/** The selection after Enter (down) or Tab (right): the active cell moves, wrapping inside a multi-cell selection as in Excel. */
-export function advance(sel: GridSelection, dir: Direction): GridSelection {
+/**
+ * The selection after Enter (down) or Tab (right): the active cell moves, wrapping inside a multi-cell selection as in Excel.
+ * With `hiding`, hidden rows and columns are skipped, inside the selection and outside it.
+ */
+export function advance(sel: GridSelection, dir: Direction, hiding?: Hiding): GridSelection {
   const here = activeCell(sel);
-  if (isSingleCell(sel) && !sel.more?.length) return caret(step(here, dir));
+  if (isSingleCell(sel) && !sel.more?.length) return caret(step(here, dir, 1, hiding));
   const b = selectionBounds(sel);
   let { row, col } = here;
+  // The first (and last) row and column inside the selection that are shown.
+  const firstRow = after(hiding, "row", b.r1 - 1, 1, b.r1, b.r2);
+  const lastRow = after(hiding, "row", b.r2 + 1, -1, b.r1, b.r2);
+  const firstCol = after(hiding, "col", b.c1 - 1, 1, b.c1, b.c2);
+  const lastCol = after(hiding, "col", b.c2 + 1, -1, b.c1, b.c2);
+  if (firstRow === null || lastRow === null || firstCol === null || lastCol === null) return sel;
   if (dir === "down" || dir === "up") {
-    row += dir === "down" ? 1 : -1;
-    if (row > b.r2) [row, col] = [b.r1, col + 1 > b.c2 ? b.c1 : col + 1];
-    else if (row < b.r1) [row, col] = [b.r2, col - 1 < b.c1 ? b.c2 : col - 1];
+    const to = after(hiding, "row", row, dir === "down" ? 1 : -1, b.r1, b.r2);
+    if (to !== null) row = to;
+    else if (dir === "down") [row, col] = [firstRow, after(hiding, "col", col, 1, b.c1, b.c2) ?? firstCol];
+    else [row, col] = [lastRow, after(hiding, "col", col, -1, b.c1, b.c2) ?? lastCol];
   } else {
-    col += dir === "right" ? 1 : -1;
-    if (col > b.c2) [col, row] = [b.c1, row + 1 > b.r2 ? b.r1 : row + 1];
-    else if (col < b.c1) [col, row] = [b.c2, row - 1 < b.r1 ? b.r2 : row - 1];
+    const to = after(hiding, "col", col, dir === "right" ? 1 : -1, b.c1, b.c2);
+    if (to !== null) col = to;
+    else if (dir === "right") [col, row] = [firstCol, after(hiding, "row", row, 1, b.r1, b.r2) ?? firstRow];
+    else [col, row] = [lastCol, after(hiding, "row", row, -1, b.r1, b.r2) ?? lastRow];
   }
   return { ...sel, active: { row, col } };
+}
+
+/** Home: the first shown cell of the row (with `extend`, the focus goes there and the anchor stays; with `sheet`, Ctrl+Home goes to the first shown cell of the sheet). */
+export function home(sel: GridSelection, options: { extend?: boolean; sheet?: boolean; hiding?: Hiding } = {}): GridSelection {
+  const col = after(options.hiding, "col", 0, 1, 1, MAX_COLS) ?? 1;
+  if (options.sheet) return caret({ row: after(options.hiding, "row", 0, 1, 1, MAX_ROWS) ?? 1, col });
+  if (options.extend) return { anchor: sel.anchor, focus: { row: sel.focus.row, col } };
+  return caret({ row: activeCell(sel).row, col });
+}
+
+/** Ctrl+End: the last cell the sheet uses (`used`, a row and column), or the nearest shown cell before it when that one is hidden. */
+export function end(used: { r: number; c: number }, hiding?: Hiding): GridSelection {
+  const row = Math.max(1, used.r);
+  const col = Math.max(1, used.c);
+  return caret({ row: hiddenSet(hiding, "row").has(row) ? after(hiding, "row", row, -1, 1, MAX_ROWS) ?? row : row, col: hiddenSet(hiding, "col").has(col) ? after(hiding, "col", col, -1, 1, MAX_COLS) ?? col : col });
 }
 
 const covers = (outer: Bounds, inner: Bounds) => inner.r1 >= outer.r1 && inner.r2 <= outer.r2 && inner.c1 >= outer.c1 && inner.c2 <= outer.c2;

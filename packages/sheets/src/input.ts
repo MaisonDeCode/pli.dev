@@ -1,16 +1,47 @@
 import { FormulaSyntaxError, parseFormula } from "./formula";
 import type { Cell } from "./model";
+import { isDateFormat } from "./format";
 import { ERROR_CODES, parseDateTime } from "./values";
 
 /**
  * What typing `text` into a cell means, as Excel reads it: `=…` is a formula, numbers, TRUE and FALSE and errors are
  * what they look like, `12%`, `$5`, `1,234` and dates come with the format they were typed in, and anything else is text.
  * A leading `'` makes the rest text. An empty string is no cell (null).
+ *
+ * `fmt` is the number format the cell already has. A cell formatted as Text (`@`) keeps what was typed, as text (a formula is still
+ * a formula). A date typed into a cell that has a date or time format is read as a date and left without a format of its own, so the
+ * cell keeps its own format and shows the date that way; in a cell with no format, or a number one, the date brings the format it was typed in.
  */
-export function cellFromInput(text: string): Cell | null {
+export function cellFromInput(text: string, fmt?: string): Cell | null {
+  const typed = typedCell(text, fmt);
+  if (!typed || typed.fmt === undefined || !fmt || !isDateFormat(fmt)) return typed;
+  // A time on its own (14:30) keeps the format only if the format shows a time; anything with a date in it keeps it when it is a date format.
+  const timeOnly = typeof typed.v === "number" && typed.v < 1;
+  if (timeOnly && !showsTime(fmt)) return typed;
+  if (!timeOnly && (!isDateFormat(typed.fmt) || !showsDate(fmt))) return typed;
+  const { fmt: _own, ...rest } = typed;
+  return rest;
+}
+
+/** A format's own codes, without the text in quotes, the escaped characters and the brackets (but for the elapsed `[h]`). */
+const codesOf = (fmt: string): string => fmt.replace(/"[^"]*"|\\.|\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, "");
+
+/** Whether a date or time format shows hours, minutes or seconds. */
+function showsTime(fmt: string): boolean {
+  return /[hs]|am\/pm|a\/p/i.test(codesOf(fmt));
+}
+
+/** Whether a date or time format shows the day, month or year (an `m` beside hours or seconds is minutes). */
+function showsDate(fmt: string): boolean {
+  const codes = codesOf(fmt);
+  return /[dy]/i.test(codes) || (/m/i.test(codes) && !showsTime(fmt));
+}
+
+function typedCell(text: string, fmt?: string): Cell | null {
   if (text === "") return null;
   if (text.startsWith("'")) return { v: text.slice(1) };
   if (text.startsWith("=") && text.trim().length > 1) return { f: closeBrackets(text.trim().slice(1)) };
+  if (fmt !== undefined && fmt.trim() === "@") return { v: text };
   const t = text.trim();
   const upper = t.toUpperCase();
   if (upper === "TRUE") return { v: true };

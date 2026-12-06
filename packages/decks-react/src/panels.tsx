@@ -300,7 +300,7 @@ function NumberField({ label, value, onCommit, step = 1, disabled }: { label: st
 }
 const round = (n: number) => Math.round(n * 100) / 100;
 
-export function FormatPanel({ session, owner, ctx, selection, onClose, readOnly, onChartOptions }: { session: DeckSession; owner: string; ctx: CommandContext; selection: ResolvedElement[]; onClose: () => void; readOnly?: boolean; onChartOptions?: () => void }) {
+export function FormatPanel({ session, owner, ctx, selection, onClose, readOnly, onChartOptions, onVideoOptions }: { session: DeckSession; owner: string; ctx: CommandContext; selection: ResolvedElement[]; onClose: () => void; readOnly?: boolean; onChartOptions?: () => void; onVideoOptions?: () => void }) {
   const el = selection[0];
   const [alt, setAlt] = useState(el?.alt ?? "");
   useEffect(() => setAlt(el?.alt ?? ""), [el?.id, el?.alt]);
@@ -330,6 +330,14 @@ export function FormatPanel({ session, owner, ctx, selection, onClose, readOnly,
               </div>
             </Section>
           )}
+          {el.kind === "video" && el.video && (
+            <Section title="Video">
+              <p className="pli-deck-muted pli-deck-video-url">{el.video.url}</p>
+              <div className="pli-deck-panel-actions">
+                <button type="button" className="pli-button" disabled={readOnly || !onVideoOptions} onClick={onVideoOptions}>Video link…</button>
+              </div>
+            </Section>
+          )}
           {(el.kind === "shape" || el.kind === "table") && (
             <Section title="Fill">
               <div className="pli-deck-row">
@@ -338,7 +346,7 @@ export function FormatPanel({ session, owner, ctx, selection, onClose, readOnly,
               </div>
             </Section>
           )}
-          {(el.kind === "shape" || el.kind === "image") && (
+          {(el.kind === "shape" || el.kind === "image" || el.kind === "video") && (
             <Section title="Line">
               <div className="pli-deck-row">
                 <ColorPicker label="Border color" value={el.line?.color} icon={I.borderColor} noneLabel="Transparent" onChange={(c) => (c === null ? cmd.setLine(ctx, null) : cmd.setLine(ctx, { color: c }))} />

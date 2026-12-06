@@ -1,7 +1,9 @@
-import { memo, useId, useRef, type CSSProperties, type ReactNode } from "react";
+import { memo, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { cssColor, layoutText, radialExtent, type Pose, type ResolvedElement, type ResolvedFill, type ResolvedLine, type ResolvedParagraph, type ResolvedRun, type ResolvedText, type Scene } from "@pli.dev/decks";
 import { elementSubPaths, elementTextRect } from "./engine";
 import { ChartView } from "./ChartView";
+import { PlayBadge, VideoPlayer, useVideoOptions } from "./video";
+import { isPlayableVideo, videoLabel } from "@pli.dev/decks";
 import { LINE_FACTOR, arrowShape, backgroundCss, cropBox, dashArray, fontStack, gradientVector, safeHref } from "./paint";
 
 /** A match from find-and-replace to draw highlighted in the text. */
@@ -28,6 +30,8 @@ export interface SlideViewProps {
   highlights?: readonly TextHighlight[];
   /** Make links in the slide followable (presenting). */
   links?: boolean;
+  /** Videos play when clicked (presenting). Without it a video is its poster with a play button, as in thumbnails. Leaving the slide stops them. */
+  playable?: boolean;
   /**
    * Where animated elements are right now (presenting and the Motion panel's preview): each element in the map is drawn
    * hidden, faded, moved, turned, scaled or wiped as its pose says. Elements not in it, and slides without it, are drawn as they are.
@@ -45,7 +49,7 @@ export interface SlideViewProps {
  * Draws a `Scene` at any scale: background, then each element in order. It is a pure function of the scene (and the
  * few display options), so thumbnails, the canvas, presenting and the presenter view all use it.
  */
-export const SlideView = memo(function SlideView({ scene, scale = 1, prompts = false, hideText, highlights, links = false, poses, className, style, label, children }: SlideViewProps) {
+export const SlideView = memo(function SlideView({ scene, scale = 1, prompts = false, hideText, highlights, links = false, playable = false, poses, className, style, label, children }: SlideViewProps) {
   const hidden = hideText && hideText.length ? new Set(hideText) : undefined;
   const bg = scene.background;
   return (
@@ -60,7 +64,7 @@ export const SlideView = memo(function SlideView({ scene, scale = 1, prompts = f
       <div className="pli-deck-page" style={{ background: backgroundCss(bg) }}>
         <div className="pli-deck-inner" style={{ width: scene.width, height: scene.height, transform: scale === 1 ? undefined : `scale(${scale})` }}>
           {bg.kind === "image" && <PictureFill fill={bg} w={scene.width} h={scene.height} />}
-          {scene.elements.map((el) => (el.hidden ? null : <ElementView key={el.id} el={el} prompts={prompts} hidden={hidden} highlights={highlights} links={links} theme={scene.theme} poses={poses} />))}
+          {scene.elements.map((el) => (el.hidden ? null : <ElementView key={el.id} el={el} prompts={prompts} hidden={hidden} highlights={highlights} links={links} playable={playable} theme={scene.theme} poses={poses} />))}
         </div>
       </div>
       {children}
@@ -81,6 +85,7 @@ interface ElementViewProps {
   hidden: Set<string> | undefined;
   highlights: readonly TextHighlight[] | undefined;
   links: boolean;
+  playable?: boolean;
   theme: Scene["theme"];
   /** Animation poses (top-level elements only: a group is animated as a whole). */
   poses?: ReadonlyMap<string, Pose>;
@@ -135,13 +140,14 @@ function ElementView(props: ElementViewProps) {
     "data-kind": el.kind,
     "data-from": el.from,
     ...(el.placeholder ? { "data-placeholder": el.placeholder.type } : {}),
-    ...(label ? { role: "img", "aria-label": label } : {}),
+    ...(label && el.kind !== "video" ? { role: "img", "aria-label": label } : {}),
     ...(pose ? { "data-animated": "" } : {}),
     style: frameStyle(el, props.origin, pose),
   };
   let body: ReactNode;
   if (el.kind === "shape") body = <ShapeView {...props} paragraphOpacity={pose?.paragraphs} />;
   else if (el.kind === "image") body = <ImageView el={el} label={label} />;
+  else if (el.kind === "video") body = <VideoView el={el} label={label} playable={!!props.playable} />;
   else if (el.kind === "table") body = <TableView {...props} />;
   else if (el.kind === "chart") body = <ChartView el={el} theme={props.theme} />;
   else body = el.children?.map((c) => (c.hidden ? null : <ElementView key={c.id} {...props} el={c} origin={{ x: el.x, y: el.y }} />));
@@ -298,6 +304,38 @@ function ImageView({ el, label }: { el: ResolvedElement; label: string | undefin
         <svg className="pli-deck-svg" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" focusable="false">
           <path d={d || `M0 0H${w}V${h}H0Z`} fill="none" stroke={el.line.color} strokeOpacity={el.line.alpha < 1 ? el.line.alpha : undefined} strokeWidth={el.line.width} strokeDasharray={dashArray(el.line.dash, el.line.width)} />
         </svg>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A video: its poster with a play button. Where videos can be played (`playable`), the button starts it inside the frame;
+ * the element is taken off the slide again, and so stops, when the slide changes.
+ */
+function VideoView({ el, label, playable }: { el: ResolvedElement; label: string | undefined; playable: boolean }) {
+  const options = useVideoOptions();
+  const [playing, setPlaying] = useState(false);
+  const video = el.video;
+  if (!video) return null;
+  const name = label || videoLabel(video);
+  const can = playable && options.enabled && isPlayableVideo(video, { providers: options.providers });
+  return (
+    <div className="pli-deck-video" data-provider={video.provider} data-playing={playing ? "" : undefined}>
+      <ImageView el={el} label={name} />
+      {playing ? (
+        <VideoPlayer el={video} poster={el.src ?? ""} onStop={() => setPlaying(false)} />
+      ) : can ? (
+        <button type="button" className="pli-deck-video-play" aria-label={`Play ${name}`} onClick={() => setPlaying(true)}>
+          <PlayBadge />
+        </button>
+      ) : (
+        <>
+          <PlayBadge />
+          {playable && (
+            <a className="pli-deck-video-open" href={video.url} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>Open video</a>
+          )}
+        </>
       )}
     </div>
   );

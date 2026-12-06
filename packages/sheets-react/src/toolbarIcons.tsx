@@ -6,8 +6,17 @@ const Icon = ({ children }: { children: ReactNode }) => (
   </svg>
 );
 
-/** Toolbar icons for borders, merged cells and conditional formats. */
+/** Toolbar icons for borders, merged cells, wrapped text and conditional formats. */
 export const FormatIcons = {
+  /** A line, then one that runs on and turns back under itself: text wrapping inside its cell. */
+  wrapText: (
+    <Icon>
+      <path d="M2 3.5h12" />
+      <path d="M2 7.5h9.25a2.25 2.25 0 0 1 0 4.5H7.5" />
+      <path d="M9 10.5 7.5 12 9 13.5" />
+      <path d="M2 12h3" />
+    </Icon>
+  ),
   borders: (
     <Icon>
       <rect x="2.5" y="2.5" width="11" height="11" rx="0.5" />

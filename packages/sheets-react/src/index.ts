@@ -8,6 +8,7 @@ export { Axis, colChars, colPx, columnAxis, rowAxis, rowPoints, rowPx } from "./
 export { DEFAULT_PILL_COLOR, PALETTE, cardChip, hasPicker, pillsOf, textOn, type ChipKind, type Pill } from "./chips";
 export type { ChipCardInfo } from "./ChipCard";
 export { FormulaAssistView, type FormulaAssistViewProps } from "./FormulaAssist";
+export { TouchEditBar, useCoarsePointer, useViewBox, type TouchBarTools, type TouchEditBarProps, type ViewBox } from "./TouchEditBar";
 export { ChartView, type ChartViewProps } from "./ChartView";
 export { ChartDialog, type ChartDialogProps } from "./ChartDialog";
 export { PeopleBar, peerMarks, peersBySheet, publishPresence, useSheetCollab, useRoomPeers, type Collab, type CollabProps, type CommentsProp, type PeerMark, type SheetPresenceState, type SyncProp } from "./collab";

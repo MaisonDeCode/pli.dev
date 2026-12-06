@@ -26,6 +26,7 @@ function fillSources(fill: Fill | null | undefined, into: Set<string>): void {
 
 function elementSources(el: Element, into: Set<string>): void {
   if (el.type === "image" && el.src) into.add(el.src);
+  if (el.type === "video" && el.poster?.startsWith("data:")) into.add(el.poster);
   if (el.type === "shape") fillSources(el.fill, into);
   if (el.type === "table") for (const row of el.rows) for (const c of row.cells) fillSources(c.fill, into);
   if (el.type === "group") el.children.forEach((c) => elementSources(c, into));
@@ -59,6 +60,8 @@ function mapElement(el: Element, map: ReadonlyMap<string, string>): Element {
   switch (el.type) {
     case "image":
       return map.has(el.src) ? { ...el, src: map.get(el.src)! } : el;
+    case "video":
+      return el.poster && map.has(el.poster) ? { ...el, poster: map.get(el.poster)! } : el;
     case "shape":
       return el.fill && typeof el.fill === "object" && "image" in el.fill ? { ...el, fill: mapFill(el.fill, map) } : el;
     case "table":

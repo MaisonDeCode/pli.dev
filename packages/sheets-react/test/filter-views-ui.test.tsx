@@ -164,7 +164,7 @@ describe("filter views in the grid", () => {
     choose("Data", "Filter views", "Manage views…");
     setField(dialog().querySelector<HTMLInputElement>("input[type=text]")!, "Big first");
     const sort = dialog().querySelector<HTMLSelectElement>("select")!;
-    expect([...sort.options].map((o) => o.textContent)).toContain("Amount (C), Z to A");
+    expect([...sort.options].map((o) => o.textContent)).toContain("Amount (C), descending");
     setField(sort, "d3");
     act(() => void dialogButton("Save current filter").click());
     expect(s.filterViews("Sheet1")[0]!.sort).toEqual({ column: "C", descending: true });

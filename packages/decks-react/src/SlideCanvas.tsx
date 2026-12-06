@@ -20,6 +20,7 @@ import {
 } from "./geometry";
 import { snap, type SnapGuide } from "./snap";
 import { withFrames } from "./preview";
+import { VideoPlayer } from "./video";
 import { AnimationOverlay, type AnimationOverlayProps } from "./AnimationOverlay";
 
 /** What the next drag on the canvas draws. */
@@ -110,8 +111,18 @@ export function SlideCanvas(props: SlideCanvasProps) {
   const [marquee, setMarquee] = useState<Box | null>(null);
   const [drawing, setDrawing] = useState<{ box: Box; line?: { x1: number; y1: number; x2: number; y2: number } } | null>(null);
   const [borderGuide, setBorderGuide] = useState<{ axis: "col" | "row"; at: number } | null>(null);
+  /** The video playing on the canvas (it is over its element until the person clicks elsewhere or leaves the slide). */
+  const [playing, setPlaying] = useState<string | null>(null);
   const latest = useRef({ scene, selected, owner, from, scale, snapOn, cropping, session, editing, tool });
   latest.current = { scene, selected, owner, from, scale, snapOn, cropping, session, editing, tool };
+
+  useEffect(() => setPlaying(null), [owner]);
+  useEffect(() => {
+    if (!readOnly) setPlaying((p) => (p && selected.includes(p) ? p : null));
+  }, [selected, readOnly]);
+  useEffect(() => {
+    if (tool || poses) setPlaying(null);
+  }, [tool, poses]);
 
   const live = useMemo(() => withFrames(scene, overrides), [scene, overrides]);
   const byId = useMemo(() => new Map(live.elements.map((e) => [e.id, e])), [live]);
@@ -276,7 +287,11 @@ export function SlideCanvas(props: SlideCanvasProps) {
         } else if (!g.shift) {
           // a click, not a drag: a click on a selected text shape or table cell puts the caret in it
           const el = sc.elements.find((x) => x.id === g.hit);
-          if (el && g.ids.length === 1 && isPicturePlaceholder(el) && onPickPicture && !readOnly) onPickPicture(el.id);
+          if (el?.kind === "video" && g.ids.length === 1) {
+            // a click on a video that is already selected, or on its play button, plays it
+            const near = Math.hypot(pt.x - (el.x + el.w / 2), pt.y - (el.y + el.h / 2)) <= Math.max(24, Math.min(el.w, el.h) * 0.12);
+            if (g.wasSelected || near) setPlaying(el.id);
+          } else if (el && g.ids.length === 1 && isPicturePlaceholder(el) && onPickPicture && !readOnly) onPickPicture(el.id);
           else if (el && g.wasSelected && g.ids.length === 1 && editable(el)) onEdit({ element: el.id, cell: g.cell, point: { x: e.clientX, y: e.clientY } });
           else if (el?.kind === "table" && g.cell) onEdit({ element: el.id, cell: g.cell, point: { x: e.clientX, y: e.clientY } });
           else if (g.ids.length > 1) select([g.hit]);
@@ -392,7 +407,17 @@ export function SlideCanvas(props: SlideCanvasProps) {
   // ---- Pressing ------------------------------------------------------------------------------------------------
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (readOnly || (e.button !== undefined && e.button !== 0)) return;
+    if (readOnly) {
+      // a view that can't be edited can still play its videos
+      if (e.button === undefined || e.button === 0) {
+        const at = toSlide(e);
+        const hit = hitTest(latest.current.scene, latest.current.from, at.x, at.y, 0);
+        if (hit?.kind === "video") e.preventDefault();
+        setPlaying(hit?.kind === "video" ? hit.id : null);
+      }
+      return;
+    }
+    if (e.button !== undefined && e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (target.closest(".pli-deck-editor")) return;
     const { scene: sc, selected: sel, tool: t } = latest.current;
@@ -522,6 +547,10 @@ export function SlideCanvas(props: SlideCanvasProps) {
     const hit = hitTest(scene, from, pt.x, pt.y, 4 / scale);
     if (!hit) return;
     if (hit.kind === "image") return;
+    if (hit.kind === "video") {
+      setPlaying(hit.id);
+      return;
+    }
     if (hit.kind === "chart") {
       onChartOptions?.(hit.id);
       return;
@@ -665,6 +694,14 @@ export function SlideCanvas(props: SlideCanvasProps) {
         )}
         {borderGuide && <div className={`pli-deck-guide pli-deck-guide-${borderGuide.axis === "col" ? "x" : "y"}`} style={borderGuide.axis === "col" ? { left: px(borderGuide.at), top: 0, bottom: 0 } : { top: px(borderGuide.at), left: 0, right: 0 }} />}
       </div>
+      {playing && !poses && byId.get(playing)?.video && (() => {
+        const v = byId.get(playing)!;
+        return (
+          <div className="pli-deck-video-layer" data-video={v.id} style={{ left: px(v.x), top: px(v.y), width: px(v.w), height: px(v.h), transform: v.rotation ? `rotate(${v.rotation}deg)` : undefined }}>
+            <VideoPlayer key={v.id} el={v.video!} poster={v.src ?? ""} onStop={() => setPlaying(null)} />
+          </div>
+        );
+      })()}
       {overlay}
       {animation && !poses && <AnimationOverlay {...animation} scene={live} scale={scale} selected={selected} readOnly={readOnly} />}
     </SlideView>

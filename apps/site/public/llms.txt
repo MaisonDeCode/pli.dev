@@ -7,7 +7,7 @@ The JavaScript packages are on npm under the @pli.dev scope, all at one shared v
 - Documents: `npm install @pli.dev/docs @pli.dev/react`
 - Sheets: `npm install @pli.dev/sheets @pli.dev/sheets-react`
 - Decks: `npm install @pli.dev/decks @pli.dev/decks-react`
-- PDF: `npm install @pli.dev/pdf @pli.dev/pdf-react pdfjs-dist`
+- PDF: `npm install @pli.dev/pdf @pli.dev/pdf-react` (pdf.js comes with it from 1.5.0: do not add `pdfjs-dist`. With Vite, `import workerSrc from "@pli.dev/pdf-react/pdf-worker?worker&url"` and pass it to `pdfjsRenderer({ workerSrc })`)
 
 Swift and Kotlin are not on a registry. They are the packages/swift and packages/kotlin-android folders of https://github.com/MaisonDeCode/pli.dev, added from a clone. Don't invent a Maven address or a Swift package URL for them.
 

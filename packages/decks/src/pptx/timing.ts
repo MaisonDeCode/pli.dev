@@ -64,6 +64,87 @@ const ms = (n: number | undefined, fallback: number): number => Math.max(0, Math
 type Val = { f: number } | string;
 
 /**
+ * The `p:timing` of a slide that has videos and no animations, as PowerPoint writes it: each video starts on its own click
+ * (`playFrom(0.0)`), and a click on the playing video pauses it (`togglePause`). `spids` are the videos' shape ids.
+ */
+export function mediaTimingXml(spids: readonly number[]): string {
+  if (spids.length === 0) return "";
+  let n = 2; // 1 is the root and 2 the main sequence
+  const next = () => ++n;
+  const tgt = (spid: number) => tag("p:tgtEl", {}, tag("p:spTgt", { spid }));
+  const call = (spid: number, preset: number, cmd: string) => {
+    // two nested `par`s, then the click effect that holds the command
+    const a = next();
+    const b = next();
+    const c = next();
+    const d = next();
+    return tag(
+      "p:par",
+      {},
+      tag(
+        "p:cTn",
+        { id: a, fill: "hold" },
+        tag("p:stCondLst", {}, tag("p:cond", { delay: "indefinite" })) +
+          tag(
+            "p:childTnLst",
+            {},
+            tag(
+              "p:par",
+              {},
+              tag(
+                "p:cTn",
+                { id: b, fill: "hold" },
+                tag("p:stCondLst", {}, tag("p:cond", { delay: 0 })) +
+                  tag(
+                    "p:childTnLst",
+                    {},
+                    tag(
+                      "p:par",
+                      {},
+                      tag(
+                        "p:cTn",
+                        { id: c, presetID: preset, presetClass: "mediacall", presetSubtype: 0, fill: "hold", nodeType: "clickEffect" },
+                        tag("p:stCondLst", {}, tag("p:cond", { delay: 0 })) + tag("p:childTnLst", {}, tag("p:cmd", { type: "call", cmd }, tag("p:cBhvr", {}, tag("p:cTn", { id: d, dur: 1, fill: "hold" }) + tgt(spid)))),
+                      ),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+      ),
+    );
+  };
+  const steps = spids.map((spid) => call(spid, 1, "playFrom(0.0)")).join("");
+  const main = tag(
+    "p:seq",
+    { concurrent: 1, nextAc: "seek" },
+    tag("p:cTn", { id: 2, dur: "indefinite", nodeType: "mainSeq" }, tag("p:childTnLst", {}, steps)) +
+      tag("p:prevCondLst", {}, tag("p:cond", { evt: "onPrev", delay: 0 }, tag("p:tgtEl", {}, tag("p:sldTgt")))) +
+      tag("p:nextCondLst", {}, tag("p:cond", { evt: "onNext", delay: 0 }, tag("p:tgtEl", {}, tag("p:sldTgt")))),
+  );
+  const nodes = spids
+    .map((spid) => {
+      const mediaId = next();
+      const media = tag("p:video", {}, tag("p:cMediaNode", { vol: 80000 }, tag("p:cTn", { id: mediaId, fill: "hold", display: 0 }, tag("p:stCondLst", {}, tag("p:cond", { delay: "indefinite" }))) + tgt(spid)));
+      const seqId = next();
+      const toggle = call(spid, 2, "togglePause");
+      const seq = tag(
+        "p:seq",
+        { concurrent: 1, nextAc: "seek" },
+        tag(
+          "p:cTn",
+          { id: seqId, restart: "whenNotActive", fill: "hold", evtFilter: "cancelBubble", nodeType: "interactiveSeq" },
+          tag("p:stCondLst", {}, tag("p:cond", { evt: "onClick", delay: 0 }, tgt(spid))) + tag("p:endSync", { evt: "end", delay: 0 }, tag("p:rtn", { val: "all" })) + tag("p:childTnLst", {}, toggle),
+        ) + tag("p:nextCondLst", {}, tag("p:cond", { evt: "onClick", delay: 0 }, tgt(spid))),
+      );
+      return media + seq;
+    })
+    .join("");
+  const root = tag("p:par", {}, tag("p:cTn", { id: 1, dur: "indefinite", restart: "never", nodeType: "tmRoot" }, tag("p:childTnLst", {}, main + nodes)));
+  return tag("p:timing", {}, tag("p:tnLst", {}, root));
+}
+
+/**
  * The `p:timing` of a slide: `tnLst` with the main sequence and `bldLst`. Empty when no animation can be written. Ids of
  * `p:cTn` run 1, 2, 3… in document order, as PowerPoint numbers them.
  */
@@ -257,6 +338,8 @@ export interface TimingReadEnv {
   /** The shapes inside groups (they cannot be animated one by one here). */
   nested: ReadonlyMap<string, string | undefined>;
   size: SlideSize;
+  /** The shape ids (`p:cNvPr` ids) of videos on the slide: their click-to-play commands are the video itself, not animations. */
+  videos?: ReadonlySet<string>;
   /** Adds a note about something that was approximated or left out (the caller prefixes the slide). */
   warn: (message: string) => void;
 }
@@ -612,7 +695,18 @@ export function readTiming(timing: XmlElement, env: TimingReadEnv): Animation[] 
     if (nt === "mainSeq" && !main) main = child(s, "cTn");
     else interactive = true;
   }
-  if (interactive) warn("an animation started by clicking a shape was not imported");
+  // PowerPoint writes "play on click" and "pause on click" for every video; those are the video, which plays as it is
+  const mediaIds = (node: XmlElement, into: Set<string>, inMedia = false): void => {
+    const media = inMedia || node.name === "cmd" || node.name === "video" || node.name === "audio";
+    if (media && node.name === "spTgt" && node.attrs.spid !== undefined) into.add(node.attrs.spid);
+    for (const c of node.children) if (typeof c !== "string") mediaIds(c, into, media);
+  };
+  const videoIds = new Set<string>();
+  if (env.videos && env.videos.size) {
+    mediaIds(timing, videoIds);
+  }
+  const onlyVideos = (ids: Set<string>) => ids.size > 0 && [...ids].every((id) => env.videos?.has(id));
+  if (interactive && !(seqs.filter((s) => child(s, "cTn")?.attrs.nodeType !== "mainSeq").every((s) => { const ids = new Set<string>(); mediaIds(s, ids, true); return onlyVideos(ids); }))) warn("an animation started by clicking a shape was not imported");
   if (!main) return [];
 
   const raws: Raw[] = [];
@@ -623,7 +717,7 @@ export function readTiming(timing: XmlElement, env: TimingReadEnv): Animation[] 
     collect(o, i, raws, 0, state);
   });
   if (raws.length >= MAX_EFFECTS) warn(`more than ${MAX_EFFECTS} animation effects; the rest were skipped`);
-  if (state.media) warn("sounds and media commands in the animations were not imported");
+  if (state.media && !onlyVideos(videoIds)) warn("sounds and media commands in the animations were not imported");
 
   const out: Animation[] = [];
   for (let i = 0; i < raws.length; ) {

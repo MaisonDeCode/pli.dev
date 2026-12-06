@@ -36,45 +36,61 @@ export interface ColorPickerProps {
   noneLabel: string;
 }
 
-export function ColorPicker({ label, value, mixed, onChange, icon, noneLabel }: ColorPickerProps) {
+export interface ColorPanelProps {
+  /** Names the group of swatches. */
+  label: string;
+  /** The current color, or undefined for none. */
+  value: string | undefined;
+  onChange: (color: string | null) => void;
+  noneLabel: string;
+  /** Called after a color is chosen. */
+  close: () => void;
+}
+
+/** The palette on its own: the no-color button, the swatches and a custom color. The color picker button opens it, and a menu can hold it as a submenu. */
+export function ColorPanel({ label, value, onChange, noneLabel, close }: ColorPanelProps) {
   const [custom, setCustom] = useState(value && /^#[0-9a-f]{6}$/i.test(value) ? value : "#4f46e5");
+  return (
+    <div className="pli-colors">
+      <button type="button" className="pli-color-none" onClick={() => { onChange(null); close(); }}>
+        {noneLabel}
+      </button>
+      <div className="pli-swatches" role="group" aria-label={label}>
+        {ROWS.flat().map((color) => (
+          <button
+            key={color}
+            type="button"
+            className="pli-swatch"
+            style={{ background: color }}
+            aria-label={color}
+            title={color}
+            aria-pressed={value?.toLowerCase() === color}
+            onClick={() => { onChange(color); close(); }}
+          />
+        ))}
+      </div>
+      <label className="pli-color-custom">
+        <span>Custom</span>
+        <input
+          type="color"
+          value={custom}
+          onChange={(e) => setCustom(e.target.value)}
+          onBlur={() => undefined}
+        />
+        <button type="button" onClick={() => { onChange(custom); close(); }}>
+          Apply
+        </button>
+      </label>
+    </div>
+  );
+}
+
+export function ColorPicker({ label, value, mixed, onChange, icon, noneLabel }: ColorPickerProps) {
   return (
     <Dropdown
       label={label}
       className="pli-color-button"
-      panel={(close) => (
-        <div className="pli-colors">
-          <button type="button" className="pli-color-none" onClick={() => { onChange(null); close(); }}>
-            {noneLabel}
-          </button>
-          <div className="pli-swatches" role="group" aria-label={label}>
-            {ROWS.flat().map((color) => (
-              <button
-                key={color}
-                type="button"
-                className="pli-swatch"
-                style={{ background: color }}
-                aria-label={color}
-                title={color}
-                aria-pressed={value?.toLowerCase() === color}
-                onClick={() => { onChange(color); close(); }}
-              />
-            ))}
-          </div>
-          <label className="pli-color-custom">
-            <span>Custom</span>
-            <input
-              type="color"
-              value={custom}
-              onChange={(e) => setCustom(e.target.value)}
-              onBlur={() => undefined}
-            />
-            <button type="button" onClick={() => { onChange(custom); close(); }}>
-              Apply
-            </button>
-          </label>
-        </div>
-      )}
+      panel={(close) => <ColorPanel label={label} value={value} onChange={onChange} noneLabel={noneLabel} close={close} />}
     >
       <span className="pli-color-icon">
         {icon}

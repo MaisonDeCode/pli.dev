@@ -1194,9 +1194,13 @@ export const PliPdf: ForwardRefExoticComponent<PliPdfProps & RefAttributes<PliPd
                   className="pli-pdf-tabs"
                   role="tablist"
                   aria-label="Sidebar"
+                  aria-orientation="vertical"
                   onKeyDown={(e) => {
                     const at = tabs.findIndex((t) => t.id === tab);
-                    const to = e.key === "ArrowRight" ? at + 1 : e.key === "ArrowLeft" ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+                    // Up and Down for a strip that runs down the side; Left and Right keep working.
+                    const forward = e.key === "ArrowDown" || e.key === "ArrowRight";
+                    const back = e.key === "ArrowUp" || e.key === "ArrowLeft";
+                    const to = forward ? at + 1 : back ? at - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
                     if (to === null) return;
                     e.preventDefault();
                     const next = tabs[(to + tabs.length) % tabs.length]!;

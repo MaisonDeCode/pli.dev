@@ -11,7 +11,7 @@ export { cellAddress, colName, colNumber, parseCell, parseRange, rangeAddress, t
 export { arrayOf, isArray, isError, type ArrayValue, type ErrorValue, type Value } from "./values";
 export { FormulaSyntaxError, parseFormula, printFormula, sheetRef, type Node } from "./formula";
 export { shiftFormula } from "./refs";
-export { formatValue, type Formatted } from "./format";
+export { formatValue, formatProblem, isDateFormat, MAX_FORMAT_LENGTH, type Formatted } from "./format";
 export { cellFromInput } from "./input";
 export { FOLLOWED_LINK_COLOR, LINK_COLOR, MAX_LINK_LENGTH, MAX_NOTE_LENGTH, isOpenable, isPlace, linkColor, linkInText, linkLook, linkedStyle } from "./link";
 export { DEFAULT_IMAGE_HEIGHT, DEFAULT_IMAGE_WIDTH, MAX_ALT_LENGTH, MAX_IMAGE_BYTES, MIN_IMAGE_SIZE, axisAtPx, axisOffsetPx, imageBox, columnPixels, rowPixelsOf, defaultImageSize, fromBase64, readImage, rangePixels, sniffImage, toDataUri, type ImageType } from "./image";
@@ -50,7 +50,9 @@ export { fromXlsx, toXlsx, type XlsxImport, type XlsxWriteOptions } from "./xlsx
 export { usedFonts } from "./used-fonts";
 export type { XlsxFontMode } from "./xlsx-fonts";
 export { parseTsv, rangeToHtml, rangeToTsv } from "./clipboard";
-export { activeCell, addRange, advance, caret, expandToMerges, leaveMerge, inSelection, selectionRanges, jump, moveSelection, isSingleCell, selectAll, selectionBounds, spansColumns, spansRows, step, wholeColumns, wholeRows, type Direction, type GridSelection } from "./grid";
+export { addressHidden, anyHidden, cellHidden, colHidden, hasHiddenCells, hiddenIndexes, landing, nearestVisible, rowHidden, selectionStatistics, visibleBounds, visibleList, visiblePosition, visibleRuns, type SelectionStatistics } from "./visible";
+export { activeCell, addRange, advance, caret, end as endSelection, home as homeSelection, withShownActive, expandToMerges, leaveMerge, inSelection, selectionRanges, jump, moveSelection, isSingleCell, selectAll, selectionBounds, spansColumns, spansRows, step, wholeColumns, wholeRows, type Direction, type GridSelection, type Hiding } from "./grid";
+export { removeFromSelection, selectionCovers, subtractBounds } from "./deselect";
 export { functionCatalog, functionInfo, type FunctionCategory, type FunctionInfo, type FunctionParam } from "./catalog";
 export { acceptSuggestion, assistFormula, currentParam, syntaxParts, type FormulaAssist, type Suggestion } from "./assist";
 export { cellChoices, checkboxValues, choicesIn, filterChoices, isTicked, joinChoices, optionOf, typedFragment, MULTI_SEPARATOR } from "./control";
@@ -101,3 +103,4 @@ export { CommentCommands, placeOfThread, threadPlaces, withoutDuplicateThreads, 
 export { restoreSheetOps, summarizeSheetDiff, sheetVersionSupport, sheetVersionHistory, type SheetVersionHistoryOptions } from "./versions";
 export { sheetEditorSession, sheetEditor } from "./editor-session";
 export { STORED_TYPE, loadWorkbook, mapPictureSources, pictureSources, pictureStore, saveWorkbook, storageData, type FileFailure, type LoadedWorkbook, type PictureStore, type SavedWorkbook } from "./storage";
+export { QUICK_SYMBOLS, autoSumFormula, entryKeyboard, insertTyped, caretAfter, numericEntry, startFormula, type EntryKeyboard, type EntryEdit } from "./quickedit";

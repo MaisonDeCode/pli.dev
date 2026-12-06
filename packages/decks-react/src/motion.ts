@@ -70,6 +70,8 @@ export function elementLabel(el: ResolvedElement): string {
   switch (el.kind) {
     case "image":
       return "Picture";
+    case "video":
+      return "Video";
     case "table":
       return "Table";
     case "chart":

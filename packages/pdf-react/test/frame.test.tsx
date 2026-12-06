@@ -393,10 +393,11 @@ describe("the sidebar", () => {
     expect(q("#pli-pdf-tab-outline").getAttribute("aria-selected")).toBe("true");
   });
 
-  it("has its tabs in a strip of their own (a crowd of them scrolls, it does not clip), each with its name, and its body is a scrolling area", async () => {
+  it("has its tabs in a strip of their own down the side (a crowd of them scrolls, it does not clip), each with its name, and its body is a scrolling area", async () => {
     await mount({ props: { sidebar: [{ id: "mine", label: "Mine", render: () => <p>mine</p> }] } });
     const strip = q(".pli-pdf-tabs", sidebar()!);
     expect(strip.getAttribute("role")).toBe("tablist");
+    expect(strip.getAttribute("aria-orientation")).toBe("vertical");
     expect(qa("[role=tab]", strip)).toHaveLength(6);
     for (const t of qa("[role=tab]", strip)) expect(t.getAttribute("aria-label"), t.id).toBeTruthy();
     expect(q("#pli-pdf-sidebar-panel", sidebar()!)).not.toBeNull();
@@ -437,12 +438,13 @@ describe("resizing the sidebar", () => {
     expect(now()).toBe(200);
   });
 
-  it("takes no more than 40% of a small viewer", async () => {
+  it("takes no more than 40% of a small viewer, the strip of tabs included", async () => {
     await mount({ hostWidth: 700 });
-    expect(Number(sep().getAttribute("aria-valuemax"))).toBe(280);
+    // 40% of 700 is 280, of which the strip of tab icons is 44.
+    expect(Number(sep().getAttribute("aria-valuemax"))).toBe(236);
     await mouse("pointerdown", 240);
     await mouse("pointermove", 500);
-    expect(now()).toBe(280);
+    expect(now()).toBe(236);
   });
 
   it("moves with the arrow keys (Shift: four steps), Home and End, and the arrows do not turn the page", async () => {

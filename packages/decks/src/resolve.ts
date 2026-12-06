@@ -11,6 +11,7 @@ import type {
   Element,
   Fill,
   ImageElement,
+  VideoElement,
   Layout,
   LevelStyle,
   Line,
@@ -29,6 +30,7 @@ import type {
 } from "./model";
 import { STOCK_PROMPT } from "./build";
 import { findLayout } from "./ops";
+import { posterOf } from "./video";
 import { paragraphText } from "./text";
 
 // ---- What a resolved slide is made of ---------------------------------------------------------------------------
@@ -132,7 +134,7 @@ export interface ResolvedTable {
 
 export interface ResolvedElement {
   id: string;
-  kind: "shape" | "image" | "table" | "chart" | "group";
+  kind: "shape" | "image" | "video" | "table" | "chart" | "group";
   /** Where it came from: only slides' own elements can be edited from the slide. */
   from: "slide" | "layout" | "master";
   source: Element;
@@ -160,6 +162,8 @@ export interface ResolvedElement {
   src?: string;
   crop?: Crop;
   table?: ResolvedTable;
+  /** A video: its link and where it plays from. `src` is its poster (the placeholder when it has none). */
+  video?: VideoElement;
   /** The chart's data and options; draw it with `chartScene(chart, w, h, scene.theme)`. */
   chart?: ChartElement;
   children?: ResolvedElement[];
@@ -593,6 +597,10 @@ function resolveElement(el: Element, env: Env, origin: Origin): ResolvedElement 
     const custom = el.custom ?? (el.geometry === undefined ? (layoutPh ?? masterPh)?.custom : undefined);
     const geometry = el.geometry ?? (custom ? "custom" : (layoutPh?.geometry ?? masterPh?.geometry ?? "rect"));
     return { ...base, ...frame, kind: "image", geometry, adjust: {}, ...(custom ? { custom } : {}), fill: { kind: "none" }, line: resolveLine(el.line ?? undefined, theme), shadow: resolveShadow(el.shadow, theme), src: el.src, crop: el.crop };
+  }
+  if (el.type === "video") {
+    const frame = frameOf(el, [], env);
+    return { ...base, ...frame, kind: "video", geometry: "rect", adjust: {}, fill: { kind: "none" }, line: resolveLine(el.line ?? undefined, theme), shadow: resolveShadow(el.shadow, theme), src: posterOf(el), video: el };
   }
   if (el.type === "table") {
     const frame = frameOf(el, [], env);

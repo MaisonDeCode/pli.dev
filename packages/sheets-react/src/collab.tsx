@@ -184,14 +184,14 @@ export function useSheetCollab(session: SheetSession, props: CollabProps): Colla
   return { sync, peers, you: users?.current ?? commentUsers?.current ?? null, comments: client };
 }
 
-/** The "who is here" stack and, with live editing, the sync state: the editor puts it in its title row. */
+/** With live editing, the sync state, then the "who is here" stack (the order Documents has them in): the editor puts both in its title row. */
 export function PeopleBar({ collab, room }: { collab: Collab; room: CollabRoom<any> | undefined }) {
   const state = useSyncStatus(collab.sync);
   if (!room) return null;
   return (
     <>
-      <PresenceBar peers={collab.peers} you={collab.you} />
       {collab.sync && <SyncIndicator status={state.status} unsynced={state.unsynced} />}
+      <PresenceBar peers={collab.peers} you={collab.you} />
     </>
   );
 }

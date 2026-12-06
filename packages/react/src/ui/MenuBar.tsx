@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { MenuList, keepFocus, useDismiss, type MenuEntry } from "./primitives";
+import { MenuList, keepFocus, useDismiss, useFitBelow, type MenuEntry } from "./primitives";
 
 export interface MenuDefinition {
   label: string;
@@ -10,7 +10,10 @@ export interface MenuDefinition {
 export function MenuBar({ menus, className }: { menus: MenuDefinition[]; className?: string }) {
   const [open, setOpen] = useState<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useDismiss(open !== null, () => setOpen(null), ref);
+  // A menu taller than the room under the bar scrolls.
+  useFitBelow(open !== null, panelRef, open);
 
   const onKey = (event: ReactKeyboardEvent) => {
     if (open === null) return;
@@ -37,7 +40,7 @@ export function MenuBar({ menus, className }: { menus: MenuDefinition[]; classNa
             {menu.label}
           </button>
           {open === i && (
-            <div className="pli-panel pli-panel-start pli-menu-panel">
+            <div ref={panelRef} className="pli-panel pli-panel-start pli-menu-panel">
               <MenuList items={menu.items} close={() => setOpen(null)} label={menu.label} />
             </div>
           )}

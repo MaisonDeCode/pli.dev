@@ -27,6 +27,8 @@ interface Section {
   color?: string;
   condition?: { op: string; value: number };
   date: boolean;
+  /** What Excel would refuse in this section, as a sentence, if anything. */
+  problem?: string;
 }
 
 const COLORS = ["black", "blue", "cyan", "green", "magenta", "red", "white", "yellow"];
@@ -35,11 +37,13 @@ function lexSection(src: string): Section {
   const tokens: Tok[] = [];
   let color: string | undefined;
   let condition: Section["condition"];
+  let problem: string | undefined;
   let i = 0;
   while (i < src.length) {
     const c = src[i]!;
     if (c === '"') {
       const end = src.indexOf('"', i + 1);
+      if (end < 0) problem ??= "A quote isn't closed. Put a closing \" after the text.";
       const stop = end < 0 ? src.length : end;
       tokens.push({ k: "lit", text: src.slice(i + 1, stop) });
       i = stop + 1;
@@ -52,6 +56,7 @@ function lexSection(src: string): Section {
       i += 2;
     } else if (c === "[") {
       const end = src.indexOf("]", i);
+      if (end < 0) problem ??= "A [ isn't closed. Put a ] after the colour, condition or currency.";
       const body = src.slice(i + 1, end < 0 ? src.length : end);
       i = end < 0 ? src.length : end + 1;
       const lower = body.toLowerCase();
@@ -60,6 +65,7 @@ function lexSection(src: string): Section {
       else if ((m = /^(<=|>=|<>|<|>|=)\s*(-?[\d.]+)$/.exec(body))) condition = { op: m[1]!, value: Number(m[2]) };
       else if ((m = /^(h+|m+|s+)$/i.exec(body))) tokens.push({ k: "elapsed", unit: m[1]![0]!.toLowerCase() as "h" | "m" | "s", width: m[1]!.length });
       else if ((m = /^\$([^-\]]*)/.exec(body))) tokens.push({ k: "lit", text: m[1]! });
+      else if (end >= 0 && !/^(dbnum\d|natural|\$.*)$/i.test(body)) problem ??= `[${body}] isn't a colour, condition or currency code.`;
     } else if (c === "0" || c === "#" || c === "?") {
       tokens.push({ k: "ph", ch: c });
       i++;
@@ -91,12 +97,16 @@ function lexSection(src: string): Section {
       tokens.push({ k: "date", text: src.slice(i, j).toLowerCase() });
       i = j;
     } else {
+      if (/[A-Za-z]/.test(c)) problem ??= `The letter "${c}" isn't a format code. Put it in quotes ("${c}") or after a backslash (\\${c}) to show it as it is.`;
       tokens.push(c === "/" ? { k: "lit", text: c, bare: true } : { k: "lit", text: c });
       i++;
     }
   }
   const date = tokens.some((t) => t.k === "date" || t.k === "elapsed" || t.k === "ampm");
-  return { tokens, ...(color ? { color } : {}), ...(condition ? { condition } : {}), date };
+  if (tokens.some((t) => t.k === "general") && tokens.some((t) => t.k === "ph" || t.k === "dot" || t.k === "pct" || t.k === "exp" || t.k === "date" || t.k === "elapsed" || t.k === "ampm")) {
+    problem ??= "General can't be mixed with other codes in one section. Use it alone, or with text in quotes, such as General\" units\".";
+  }
+  return { tokens, ...(color ? { color } : {}), ...(condition ? { condition } : {}), date, ...(problem ? { problem } : {}) };
 }
 
 const parsed = new Map<string, Section[]>();
@@ -470,6 +480,10 @@ export function formatValue(value: Value, format?: string): Formatted {
   const section: Section = { ...picked, tokens: withFill(picked.tokens) };
   const explicitNegative = index === 1 && !conditional;
   const color = section.color ? { color: section.color } : {};
+  // A number under a text-only format (Plain text, `@`) has nothing in the format to say how to show it, so it shows as General, as in Excel, instead of as nothing.
+  if (section.tokens.some((t) => t.k === "at") && !section.tokens.some((t) => t.k === "ph" || t.k === "date" || t.k === "general" || t.k === "elapsed" || t.k === "ampm" || t.k === "pct" || t.k === "exp")) {
+    return { text: numberText(value), ...color };
+  }
   if (section.tokens.some((t) => t.k === "general")) {
     return finish(section.tokens.map((t) => (t.k === "general" ? numberText(value) : t.k === "lit" ? t.text : "")).join(""), section.color);
   }
@@ -521,4 +535,20 @@ function test(v: number, c: { op: string; value: number }): boolean {
 /** Whether a number format shows dates or times. */
 export function isDateFormat(format: string): boolean {
   return sectionsOf(format).some((s) => s.date);
+}
+
+/** The longest number format Excel keeps. */
+export const MAX_FORMAT_LENGTH = 255;
+
+/**
+ * Why a number format code can't be used, as a sentence for the person who typed it, or `null` when it is fine.
+ * It checks what Excel would refuse: an empty code, one that is too long, more than four sections, a quote or bracket that isn't closed,
+ * and a bare letter that is not a format code (such as the `T` in `yyyy-mm-ddThh:mm`, which needs quotes).
+ */
+export function formatProblem(format: string): string | null {
+  if (format.trim() === "") return "Type a format code, such as yyyy-mm-dd.";
+  if (format.length > MAX_FORMAT_LENGTH) return `A format code can be at most ${MAX_FORMAT_LENGTH} characters.`;
+  const sections = sectionsOf(format);
+  if (sections.length > 4) return "A format can have at most four sections, split by semicolons: positive, negative, zero and text.";
+  return sections.find((s) => s.problem)?.problem ?? null;
 }

@@ -32,11 +32,13 @@ export const SIDEBAR_DEFAULT = 240;
 export const SIDEBAR_STEP = 16;
 /** The sidebar never takes more than this much of the viewer. */
 export const SIDEBAR_SHARE = 0.4;
+/** The strip of tab icons down the sidebar's left edge (`--pli-pdf-rail-w`). The widths here are of the tab beside it. */
+export const SIDEBAR_RAIL = 44;
 
 export const sizeOf = (width: number): ShellSize => (width < PHONE_WIDTH ? "phone" : width < NARROW_WIDTH ? "narrow" : "wide");
 
-/** The widest the sidebar may be in a viewer this wide. */
-export const sidebarMax = (hostWidth: number): number => Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(hostWidth * SIDEBAR_SHARE)));
+/** The widest the open tab may be in a viewer this wide: with its strip, the sidebar stays within its share. */
+export const sidebarMax = (hostWidth: number): number => Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(hostWidth * SIDEBAR_SHARE) - SIDEBAR_RAIL));
 
 export const clampSidebar = (width: number, hostWidth: number): number => {
   const w = Number.isFinite(width) ? Math.round(width) : SIDEBAR_DEFAULT;
