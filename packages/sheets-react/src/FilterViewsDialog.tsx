@@ -74,8 +74,8 @@ export function FilterViewsDialog({ open, views, activeId, hasFilter, summaries,
             <select value={sort} disabled={readOnly || !hasFilter} onChange={(e) => setSort(e.target.value)}>
               <option value="none">Don&apos;t sort</option>
               {sortColumns.flatMap((c) => [
-                <option key={`a${c.column}`} value={`a${c.column}`}>{c.label}, A to Z</option>,
-                <option key={`d${c.column}`} value={`d${c.column}`}>{c.label}, Z to A</option>,
+                <option key={`a${c.column}`} value={`a${c.column}`}>{c.label}, ascending</option>,
+                <option key={`d${c.column}`} value={`d${c.column}`}>{c.label}, descending</option>,
               ])}
             </select>
           </label>

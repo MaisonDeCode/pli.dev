@@ -60,7 +60,7 @@ The menu bar is the same one Pli.Documents has:
 | **View** | Freeze rows and columns; show or hide the toolbar, formula bar and status bar |
 | **Insert** | Rows above and below, columns left and right, a function (starts a formula such as `=SUM()` with the cursor inside), a [chart](/sheets/charts/) of the selected cells, checkboxes, dropdowns and badges, and a new sheet |
 | **Format** | Number formats and decimals, bold, italic, underline, strikethrough, alignment, wrapping, clear formatting |
-| **Data** | Sort A to Z and Z to A, [Custom sort](/sheets/tables/#sorting-by-several-columns-by-colour-and-by-icon) (several levels, by colour or icon), [Remove duplicates](/sheets/tables/#removing-duplicate-rows), create or remove a filter, filter views |
+| **Data** | Sort ascending and descending, [Custom sort](/sheets/tables/#sorting-by-several-columns-by-colour-and-by-icon) (several levels, by colour or icon), [Remove duplicates](/sheets/tables/#removing-duplicate-rows), create or remove a filter, filter views |
 
 ## Help while typing a formula
 

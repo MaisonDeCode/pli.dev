@@ -480,6 +480,10 @@ export function formatValue(value: Value, format?: string): Formatted {
   const section: Section = { ...picked, tokens: withFill(picked.tokens) };
   const explicitNegative = index === 1 && !conditional;
   const color = section.color ? { color: section.color } : {};
+  // A number under a text-only format (Plain text, `@`) has nothing in the format to say how to show it, so it shows as General, as in Excel, instead of as nothing.
+  if (section.tokens.some((t) => t.k === "at") && !section.tokens.some((t) => t.k === "ph" || t.k === "date" || t.k === "general" || t.k === "elapsed" || t.k === "ampm" || t.k === "pct" || t.k === "exp")) {
+    return { text: numberText(value), ...color };
+  }
   if (section.tokens.some((t) => t.k === "general")) {
     return finish(section.tokens.map((t) => (t.k === "general" ? numberText(value) : t.k === "lit" ? t.text : "")).join(""), section.color);
   }

@@ -34,7 +34,7 @@ A table follows its rows and columns: inserting rows or columns inside it makes 
 
 ## Filtering and sorting from the header
 
-Each header cell of a table has a button, as in Excel. It opens the same menu as a sheet filter: sort A to Z or Z to A, a search box and a list of the column's values, each with its count, to let through. The rows that don't match are hidden (they are hidden rows like any other, so the file keeps them hidden), more than one column can be filtered, and the button shows what is on it: a filled button for a filtered column, an arrow for the column the table was last sorted by.
+Each header cell of a table has a button, as in Excel. It opens the same menu as a sheet filter: sort ascending or descending, a search box and a list of the column's values, each with its count, to let through (numbers and dates run from smallest to largest by their value, so 2 comes before 100; text runs alphabetically, then TRUE and FALSE, then errors, and (Blanks) last). The rows that don't match are hidden (they are hidden rows like any other, so the file keeps them hidden), more than one column can be filtered, and the button shows what is on it: a filled button for a filtered column, an arrow for the column the table was last sorted by.
 
 ```ts
 session.tableFilterValues("Orders", "Region");                 // [{ value: "East", count: 2 }, …], as the cells show them
@@ -66,11 +66,11 @@ The filter is kept in the table (`table.filters` by column name, `table.sort`), 
 
 ### Sorting by several columns, by colour and by icon
 
-A sort is a list of *levels*, as in Excel's Sort dialog. A level is a column and what it orders by: its values (A to Z, or Z to A), or one fill colour, one font colour or one conditional-format icon to put on top (or at the bottom). Rows that a level can't tell apart go on to the next level, and rows no level tells apart keep the order they had. Empty cells and errors go last whichever way a level runs. The colours are the ones the cells show, so a conditional format's fill, font colour, colour-scale colour or icon counts, as in Excel.
+A sort is a list of *levels*, as in Excel's Sort dialog. A level is a column and what it orders by: its values (ascending or descending: numbers by their value, text alphabetically), or one fill colour, one font colour or one conditional-format icon to put on top (or at the bottom). Rows that a level can't tell apart go on to the next level, and rows no level tells apart keep the order they had. Empty cells and errors go last whichever way a level runs. The colours are the ones the cells show, so a conditional format's fill, font colour, colour-scale colour or icon counts, as in Excel.
 
 ```ts
 session.sortTableBy("Orders", [
-  { column: "Region" },                                              // A to Z
+  { column: "Region" },                                              // ascending
   { column: "Total", by: "icon", icon: { set: "3Arrows", index: 2 } }, // the green up arrow on top
   { column: "Qty", by: "cellColor", color: "#ffc7ce" },              // pink cells on top
   { column: "Item", by: "fontColor", color: "#9c0006", descending: true }, // dark red text at the bottom

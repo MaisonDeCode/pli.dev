@@ -74,7 +74,7 @@ describe("filters", () => {
   it("hides the rows that don't match, and shows them again", () => {
     const s = make(table);
     s.setFilter("Sheet1", "A1:C5");
-    expect(s.filterValues("Sheet1", 2)).toEqual([{ value: "", count: 1 }, { value: "Dev", count: 1 }, { value: "Ops", count: 2 }]);
+    expect(s.filterValues("Sheet1", 2)).toEqual([{ value: "Dev", count: 1 }, { value: "Ops", count: 2 }, { value: "", count: 1 }]);
     s.filterColumn("Sheet1", 2, ["Ops"]);
     expect(Object.entries(s.state.sheets[0]!.rows!).filter(([, d]) => d.hidden).map(([r]) => r)).toEqual(["3", "5"]);
     expect(s.state.sheets[0]!.filter).toEqual({ range: "A1:C5", columns: { B: ["Ops"] } });

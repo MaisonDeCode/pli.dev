@@ -80,7 +80,7 @@ describe("a table's header", () => {
     expect(host.querySelector(".pli-grid-filterbtn[data-on]")).toBeTruthy();
 
     click(cellAt(1, 3, 64 - 8, 12)); // the button in C1
-    act(() => void [...document.querySelectorAll<HTMLButtonElement>(".pli-grid-filtermenu .pli-menu-item")].find((b) => b.textContent === "Sort Z to A")!.click());
+    act(() => void [...document.querySelectorAll<HTMLButtonElement>(".pli-grid-filtermenu .pli-menu-item")].find((b) => b.textContent === "Sort descending")!.click());
     expect(s.tables("Sheet1")[0]!.sort).toEqual({ column: "Qty", descending: true });
     expect([2, 3, 4, 5].map((r) => s.value("Sheet1", `C${r}`))).toEqual([10, 7, 4, 2]);
     expect(s.sheet("Sheet1").rows?.["3"]?.hidden).toBe(true); // 7 is North, still hidden

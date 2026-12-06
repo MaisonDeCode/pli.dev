@@ -2364,8 +2364,8 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     {
       label: "Data",
       items: [
-        { label: "Sort A to Z", disabled: readOnly, onSelect: () => sortBy(false) },
-        { label: "Sort Z to A", disabled: readOnly, onSelect: () => sortBy(true) },
+        { label: "Sort ascending", disabled: readOnly, onSelect: () => sortBy(false) },
+        { label: "Sort descending", disabled: readOnly, onSelect: () => sortBy(true) },
         { label: "Custom sort…", disabled: readOnly, onSelect: openSort },
         { label: "Remove duplicates…", disabled: readOnly, onSelect: openDuplicates },
         "separator",
@@ -2540,8 +2540,8 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
               close={close}
               label="Sort and freeze"
               items={guarded([
-                { label: "Sort A to Z", onSelect: () => sortBy(false) },
-                { label: "Sort Z to A", onSelect: () => sortBy(true) },
+                { label: "Sort ascending", onSelect: () => sortBy(false) },
+                { label: "Sort descending", onSelect: () => sortBy(true) },
                 { label: "Custom sort…", onSelect: openSort },
                 "separator",
                 { label: "Freeze top row", onSelect: () => freeze(1, sheet.frozen?.cols ?? 0) },

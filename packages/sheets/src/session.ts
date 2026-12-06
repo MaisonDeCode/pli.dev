@@ -66,7 +66,7 @@ import { meetsHidden, spreadPlan, withoutFormulas } from "./paste-visible";
 import { anyHidden, cellHidden, colHidden, hasHiddenCells, hiddenIndexes, landing, rowHidden, visibleBounds, visibleList } from "./visible";
 import { MAX_SNAPSHOT_ITEMS, externalPart, parseExternalRef, readDay, snapshotItems, type ExternalListResolver, type ExternalListStatus, type ExternalRefresh, type ExternalTableResolver } from "./external-list";
 import { MAX_COLS, MAX_ROWS, emptyCell, type Border, type Cell, type CellLink, type CellPicture, type CellBorders, type CellControl, type Chart, type ChartSeries, type ChartType, type CellStyle, type ConditionalRule, type FilterCriterion, type FilterRule, type ImageBorder, type ImageCrop, type ImagePlacement, type ImageShadow, type IterationSettings, type PageSetup, type Permission, type Pivot, type PivotAxisField, type PivotCalculatedField, type PivotGroup, type PivotValue, type Sheet, type SheetFilter, type SheetImage, type SheetProtection, type Slicer, type SparklineGroup, type Table, type TableStyleDef, type Validation, type Workbook, type ImageArtistic, type ImageShape, type ImageGlow, type ImageReflection, type NoteBox, type FilterView, type Timeline, type TimelineLevel, type HeaderFooterPicture, type HeaderFooterPictures, type HeaderFooterSection, type PivotCalculatedItem, type PivotRange, type PivotSlicer, type PivotStyle, type PivotTimeline, type SortLevel, type IconRef, type SlicerStyleDef, type FilterViewTable, type ExternalBook, type ExternalTable, type PivotFormat, type PivotStyleDef, type DataBlock, type DataModel } from "./model";
-import { compareValues, isError, type Value } from "./values";
+import { compareValues, isError, numberText, type Value } from "./values";
 
 const MAX_CELLS_AT_ONCE = 2_000_000;
 
@@ -2657,12 +2657,31 @@ export class SheetSession {
     if (Object.keys(cells).length) this.commit([{ type: "set_cells", sheet: s.id, cells }]);
   }
 
-  /** Sets the number format of every cell in a range (`null` for General). */
+  /**
+   * Sets the number format of every cell in a range (`null` for General). Choosing Plain text (`@`) turns the numbers already in the
+   * cells into text, as Google Sheets does, so each keeps showing what it showed (1956 stays 1956 and no longer counts as a number);
+   * formulas stay formulas, and cells that hold text or nothing are left as they are.
+   *
+   * The other way, text that reads as a number, a percentage, a currency amount or a date becomes that value again when the cells leave
+   * Plain text, or when a format that is not General is chosen for them, so they can be added up and sorted again; with General the
+   * format it was written in (`$5`, `12%`, a date) comes with it, as when typed. Text that doesn't read as one is left alone.
+   */
   setFormat(sheet: string, range: string, format: string | null): void {
+    const plain = format?.trim() === "@";
+    const general = format === null || format === "General";
     this.patch(sheet, range, (c) => {
       const next = { ...c };
-      if (format === null || format === "General") delete next.fmt;
+      if (general) delete next.fmt;
       else next.fmt = format;
+      if (plain) {
+        if (typeof next.v === "number" && next.f === undefined) next.v = numberText(next.v);
+      } else if (typeof next.v === "string" && next.f === undefined && (c.fmt?.trim() === "@" || !general) && !/^['=]/.test(next.v.trim())) {
+        const read = cellFromInput(next.v);
+        if (read && typeof read.v === "number" && read.f === undefined) {
+          next.v = read.v;
+          if (general && read.fmt !== undefined) next.fmt = read.fmt;
+        }
+      }
       return next;
     });
   }
@@ -3864,14 +3883,42 @@ export class SheetSession {
     const s = this.sheet(sheet);
     if (!s.filter) return [];
     const r = parseRange(s.filter.range)!;
-    const counts = new Map<string, number>();
-    const listed = this.#listed(s, r.r1 + 1, r.r2, { filter: s.filter, column });
-    for (let row = r.r1 + 1; row <= r.r2; row++) {
+    return this.#shownValues(s.id, r.r1 + 1, r.r2, column, this.#listed(s, r.r1 + 1, r.r2, { filter: s.filter, column }));
+  }
+
+  /**
+   * The different texts a column shows in these rows with how many rows have each, in the order Excel's filter list uses: numbers and
+   * dates smallest first by their value (1, 2, 23, 100, 111, not by their digits), then text A to Z, then TRUE and FALSE, then errors,
+   * and blanks last.
+   */
+  #shownValues(sheetId: string, top: number, bottom: number, col: number, listed: (row: number) => boolean): { value: string; count: number }[] {
+    const found = new Map<string, { count: number; value: Value }>();
+    for (let row = top; row <= bottom; row++) {
       if (!listed(row)) continue;
-      const t = this.shownText(s.id, row, column);
-      counts.set(t, (counts.get(t) ?? 0) + 1);
+      const text = this.shownText(sheetId, row, col);
+      const value = text === "" ? null : this.calculator.value(sheetId, cellAddress(row, col));
+      const seen = found.get(text);
+      if (!seen) found.set(text, { count: 1, value });
+      else {
+        seen.count++;
+        // Two values can show alike (1.001 and 1.002 as 1.00): the smaller places the text.
+        if (typeof value === "number" && typeof seen.value === "number" && value < seen.value) seen.value = value;
+      }
     }
-    return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => compareValues(a.value, b.value));
+    const rank = (v: Value) => (v === null ? 4 : typeof v === "number" ? 0 : typeof v === "string" ? 1 : typeof v === "boolean" ? 2 : 3);
+    return [...found]
+      .sort(([ta, a], [tb, b]) => {
+        const ra = rank(a.value);
+        const rb = rank(b.value);
+        if (ra !== rb) return ra - rb;
+        if (ra === 0 || ra === 2) {
+          const x = Number(a.value);
+          const y = Number(b.value);
+          if (x !== y) return x < y ? -1 : 1;
+        }
+        return ra === 1 ? compareValues(ta, tb) || (ta < tb ? -1 : ta > tb ? 1 : 0) : ta < tb ? -1 : ta > tb ? 1 : 0;
+      })
+      .map(([value, { count }]) => ({ value, count }));
   }
 
   /**
@@ -5042,14 +5089,7 @@ export class SheetSession {
     this.filterable(entry);
     const at = tableColumns(entry.sheet, entry.bounds, entry.table).indexOf(this.columnOf(entry, column));
     const [top, bottom] = dataRows(entry.table, entry.bounds);
-    const counts = new Map<string, number>();
-    const listed = this.#listed(entry.sheet, top, bottom, { table: entry.table, name: this.columnOf(entry, column) });
-    for (let row = top; row <= bottom; row++) {
-      if (!listed(row)) continue;
-      const t = this.shownText(entry.sheet.id, row, entry.bounds.c1 + at);
-      counts.set(t, (counts.get(t) ?? 0) + 1);
-    }
-    return [...counts].map(([value, count]) => ({ value, count })).sort((a, b) => compareValues(a.value, b.value));
+    return this.#shownValues(entry.sheet.id, top, bottom, entry.bounds.c1 + at, this.#listed(entry.sheet, top, bottom, { table: entry.table, name: this.columnOf(entry, column) }));
   }
 
   /**
