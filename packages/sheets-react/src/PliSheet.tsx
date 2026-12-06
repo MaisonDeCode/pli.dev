@@ -680,7 +680,8 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
           }
           if (typeof window !== "undefined" && !window.confirm(`${refusal.title}\n\n${refusal.message}\n\nKeep the entry anyway?`)) return;
         }
-        session.setCell(edit.sheet, cellAddress(edit.row, edit.col), edit.text, { validate: false, links: true });
+        // A line break typed with Alt+Enter turns Wrap text on for the cell, as in Excel; without it the break is kept but the cell shows one line.
+        session.setCell(edit.sheet, cellAddress(edit.row, edit.col), edit.text, { validate: false, links: true, wrapBreaks: true });
       } catch (e) {
         setNotice((e as Error).message); // keep the text, so it can be corrected
         return;

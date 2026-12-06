@@ -2424,16 +2424,17 @@ export class SheetSession {
    * date. Anything that isn't text (a number, boolean, null) is stored as it is. A cell keeps its number format and
    * style when only its content changes.
    */
-  setCell(sheet: string, address: string, input: string | number | boolean | null, options: { validate?: boolean; links?: boolean } = {}): void {
+  setCell(sheet: string, address: string, input: string | number | boolean | null, options: { validate?: boolean; links?: boolean; wrapBreaks?: boolean } = {}): void {
     this.setCells(sheet, { [address]: input }, options);
   }
 
   /**
    * Types into several cells at once, as one undo step. An entry that a data validation with the `stop` alert refuses
    * throws, as a strict dropdown does; pass `validate: false` to put it in anyway (as pasting does). With `links: true`, a
-   * web address typed in becomes a link, as when typing in a grid.
+   * web address typed in becomes a link, as when typing in a grid. With `wrapBreaks: true`, text that holds a line break
+   * turns Wrap text on for a cell that has no say on it yet, as typing a break with Alt+Enter does in Excel.
    */
-  setCells(sheet: string, inputs: Record<string, string | number | boolean | null>, options: { validate?: boolean; links?: boolean; vet?: PasteContext } = {}): void {
+  setCells(sheet: string, inputs: Record<string, string | number | boolean | null>, options: { validate?: boolean; links?: boolean; wrapBreaks?: boolean; vet?: PasteContext } = {}): void {
     const s = this.sheet(sheet);
     const cells: Record<string, Cell | null> = {};
     for (const [address, input] of Object.entries(inputs)) {
@@ -2449,6 +2450,10 @@ export class SheetSession {
       }
       checkAgainstControl(old?.control, parsed);
       cells[key] = merge(old, parsed);
+      if (options.wrapBreaks && typeof parsed?.v === "string" && parsed.f === undefined && parsed.v.includes("\n") && old?.s?.wrap === undefined) {
+        const made = cells[key]!;
+        cells[key] = { ...made, s: { ...made.s, wrap: true } };
+      }
       if (options.validate !== false && s.validations?.length) {
         const problem = this.#refusal(s, pos.row, pos.col, parsed, cells[key]);
         if (problem?.alert === "stop") throw new PliError("invalid_operation", problem.message);
