@@ -2553,6 +2553,36 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     else onCopied({ sheet: sheet.id, ranges: out.ranges, cut: cut && !readOnly, text: out.text });
   };
 
+  /**
+   * Where a paste lands when the selection is bigger than the copy: the copy is repeated to fill each selected range, and every range
+   * of a selection made with Ctrl or Cmd gets it, as in Excel. With `partial`, a range the copy doesn't divide into ends with a shorter
+   * copy of its first rows and columns (4 cells into 6 fill all 6); without it only whole copies are pasted. A selection with hidden rows
+   * or columns in it, or a very large one, gets one copy at its first cell. A selection no bigger than the copy gets the whole copy.
+   */
+  const pasteTargets = (h: number, w: number, partial: boolean): Array<{ row: number; col: number; rows: number; cols: number }> => {
+    const spans = (size: number, step: number) => {
+      if (size <= step) return [{ at: 0, size: step }];
+      const out: Array<{ at: number; size: number }> = [];
+      for (let at = 0; at < size; at += step) if (partial || at + step <= size) out.push({ at, size: Math.min(step, size - at) });
+      return out;
+    };
+    const out: Array<{ row: number; col: number; rows: number; cols: number }> = [];
+    for (const b of ranges) {
+      const rows = b.r2 - b.r1 + 1;
+      const cols = b.c2 - b.c1 + 1;
+      const whole = rows * cols <= 200_000 && rows <= 20_000 && (() => {
+        const shown = visibleBounds(hiding, b);
+        return shown.length === 1 && shown[0]!.r1 === b.r1 && shown[0]!.r2 === b.r2 && shown[0]!.c1 === b.c1 && shown[0]!.c2 === b.c2;
+      })();
+      if (!whole) {
+        out.push({ row: b.r1, col: b.c1, rows: h, cols: w });
+        continue;
+      }
+      for (const r of spans(rows, h)) for (const c of spans(cols, w)) out.push({ row: b.r1 + r.at, col: b.c1 + c.at, rows: r.size, cols: c.size });
+    }
+    return out;
+  };
+
   const pasteText = (text: string, html?: string, options: PasteOptions = {}) => {
     if (live || readOnly) return;
     const origin = cellAddress(bounds.r1, bounds.c1);
@@ -2576,6 +2606,12 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
       // Our own copy: formulas and formats come along, and a cut moves the cells.
       const range = copied.ranges[0]!;
       const from = { sheet: copied.sheet, range: rangeAddress(range) };
+      const repeats = !copied.cut && !options.transpose ? pasteTargets(range.r2 - range.r1 + 1, range.c2 - range.c1 + 1, true) : [];
+      if (repeats.length > 1) {
+        // A bigger selection is filled with copies of it (all one undo step), and stays selected.
+        session.batch(() => repeats.forEach((t) => session.copy({ sheet: copied.sheet, range: rangeAddress({ r1: range.r1, c1: range.c1, r2: range.r1 + t.rows - 1, c2: range.c1 + t.cols - 1 }) }, { sheet: sheet.id, at: cellAddress(t.row, t.col) }, options)));
+        return;
+      }
       if (copied.cut && !options.transpose) session.move(from, { sheet: sheet.id, at: origin });
       else session.copy(from, { sheet: sheet.id, at: origin }, copied.cut ? { ...options, cut: true } : options);
       // A transposed paste is as many rows tall as the copy was columns wide.
@@ -2588,13 +2624,29 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     let pasted: string | null = null;
     try {
       const notes: string[] = [];
-      if (html && !(copied && text.replace(/\r?\n$/, "") === copied.text.replace(/\r?\n$/, ""))) pasted = session.pasteHtml(sheet.id, origin, html, { ...options, notes });
-      if (notes.length) onProblem?.(notes.join(" "));
+      const paste = (at: string): string | null => {
+        let result: string | null = null;
+        if (html && !(copied && text.replace(/\r?\n$/, "") === copied.text.replace(/\r?\n$/, ""))) result = session.pasteHtml(sheet.id, at, html, { ...options, notes });
+        return result ?? session.pasteText(sheet.id, at, text, options.transpose ? { transpose: true } : {});
+      };
+      let repeated = false;
+      session.batch(() => {
+        pasted = paste(origin);
+        const first = pasted ? parseRange(pasted) : null;
+        if (!first) return;
+        const h = first.r2 - bounds.r1 + 1;
+        const w = first.c2 - bounds.c1 + 1;
+        // A copy that fits the selection more than once is repeated across it (whole copies only).
+        const more = pasteTargets(h, w, false).filter((t) => !(t.row === bounds.r1 && t.col === bounds.c1));
+        for (const t of more) paste(cellAddress(t.row, t.col));
+        repeated = more.length > 0;
+      });
+      if (notes.length) onProblem?.([...new Set(notes)].join(" "));
+      if (repeated) return;
     } catch (e) {
       reportProblem(e);
       return;
     }
-    pasted ??= session.pasteText(sheet.id, origin, text, options.transpose ? { transpose: true } : {});
     if (pasted) {
       const m = /^([A-Z]+)(\d+):([A-Z]+)(\d+)$/.exec(pasted);
       if (m) {
@@ -2608,6 +2660,11 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     if (live || readOnly) return;
     if (copied && copied.ranges.length === 1 && !copied.picture && text.replace(/\r?\n$/, "") === copied.text.replace(/\r?\n$/, "")) {
       const range = copied.ranges[0]!;
+      const repeats = pasteTargets(range.r2 - range.r1 + 1, range.c2 - range.c1 + 1, true);
+      if (repeats.length > 1) {
+        session.batch(() => repeats.forEach((t) => session.pasteValues({ sheet: copied.sheet, range: rangeAddress({ r1: range.r1, c1: range.c1, r2: range.r1 + t.rows - 1, c2: range.c1 + t.cols - 1 }) }, { sheet: sheet.id, at: cellAddress(t.row, t.col) })));
+        return;
+      }
       session.pasteValues({ sheet: copied.sheet, range: rangeAddress(range) }, { sheet: sheet.id, at: cellAddress(bounds.r1, bounds.c1) });
       onSelect({ anchor: { row: bounds.r1, col: bounds.c1 }, focus: pastedFocus(session.sheet(copied.sheet), sheet, range, { row: bounds.r1, col: bounds.c1 }, false) });
       return;
