@@ -132,8 +132,8 @@ export function PeopleBar({ collab, room }: { collab: Collab; room: CollabRoom<a
   if (!room) return null;
   return (
     <>
-      <PresenceBar peers={collab.peers} you={collab.you} />
       {collab.sync && <SyncIndicator status={state.status} unsynced={state.unsynced} />}
+      <PresenceBar peers={collab.peers} you={collab.you} />
     </>
   );
 }

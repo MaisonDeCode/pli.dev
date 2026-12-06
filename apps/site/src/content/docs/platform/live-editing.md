@@ -170,7 +170,7 @@ The session starts as a placeholder: the server's copy replaces it when the clie
 
 `PliDocument` starts the client when it appears and stops it when it goes away, and connects the client's room, so presence and comments work from the same connection. It also:
 
-- shows a **connection indicator** next to the title: *Saved*, *Saving…*, *Offline · 2 changes waiting*, *Connecting…*, *Reloading…*;
+- shows a **connection indicator** on the right of the title row, beside the people and buttons: *Saved*, *Saving…*, *Offline · 2 changes waiting*, *Connecting…*, *Reloading…*;
 - keeps the page **read-only until the document has arrived** (and again while it reloads), with the toolbar greyed in place so nothing jumps;
 - asks before you **leave the page with changes that haven't been sent**;
 - tells you if the document was **reloaded and it cost you changes** ("your last 2 changes may not have been saved"). A reload that cost nothing says nothing.
