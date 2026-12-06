@@ -1057,22 +1057,39 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
   };
 
   // ---- structure ----
+  /** The rows (or columns) of every selected range as runs, the last one first, so changing one run leaves the numbers of the runs before it alone. Runs that touch are joined. */
+  const runs = (what: "row" | "col"): Array<[number, number]> => {
+    const spans = selectionRanges(selection).map((b): [number, number] => (what === "row" ? [b.r1, b.r2] : [b.c1, b.c2])).sort((a, b) => a[0] - b[0]);
+    const joined: Array<[number, number]> = [];
+    for (const [from, to] of spans) {
+      const last = joined[joined.length - 1];
+      if (last && from <= last[1] + 1) last[1] = Math.max(last[1], to);
+      else joined.push([from, to]);
+    }
+    return joined.reverse();
+  };
   const insertAt = (what: "row" | "col", where: "before" | "after") => attempt(() => {
-    const count = what === "row" ? bounds.r2 - bounds.r1 + 1 : bounds.c2 - bounds.c1 + 1;
-    const at = what === "row" ? (where === "before" ? bounds.r1 : bounds.r2 + 1) : where === "before" ? bounds.c1 : bounds.c2 + 1;
-    if (what === "row") session.insertRows(sheet.id, at, Math.min(count, 1000));
-    else session.insertColumns(sheet.id, at, Math.min(count, 1000));
+    session.batch(() => runs(what).forEach(([from, to]) => {
+      const count = to - from + 1;
+      const at = where === "before" ? from : to + 1;
+      if (what === "row") session.insertRows(sheet.id, at, Math.min(count, 1000));
+      else session.insertColumns(sheet.id, at, Math.min(count, 1000));
+    }));
     if (where === "before") setSelection(selection);
 });
   const deleteHere = (what: "row" | "col") => attempt(() => {
-    if (what === "row") session.deleteRows(sheet.id, bounds.r1, Math.min(bounds.r2 - bounds.r1 + 1, 100000));
-    else session.deleteColumns(sheet.id, bounds.c1, Math.min(bounds.c2 - bounds.c1 + 1, 16000));
+    session.batch(() => runs(what).forEach(([from, to]) => {
+      if (what === "row") session.deleteRows(sheet.id, from, Math.min(to - from + 1, 100000));
+      else session.deleteColumns(sheet.id, from, Math.min(to - from + 1, 16000));
+    }));
     setSelection(caret({ row: Math.min(active.row, MAX_ROWS), col: Math.min(active.col, MAX_COLS) }));
 });
-  /** Hides or shows the selected rows or columns. */
+  /** Hides or shows the selected rows or columns, in every selected range. */
   const hideHere = (what: "row" | "col", hidden: boolean) => attempt(() => {
-    if (what === "row") session.setRowsHidden(sheet.id, bounds.r1, Math.min(bounds.r2, bounds.r1 + 9999), hidden);
-    else session.setColumnsHidden(sheet.id, bounds.c1, Math.min(bounds.c2, bounds.c1 + 9999), hidden);
+    session.batch(() => runs(what).forEach(([from, to]) => {
+      if (what === "row") session.setRowsHidden(sheet.id, from, Math.min(to, from + 9999), hidden);
+      else session.setColumnsHidden(sheet.id, from, Math.min(to, from + 9999), hidden);
+    }));
     sink.current?.focus({ preventScroll: true });
 });
   const sortBy = (descending: boolean) => attempt(() => {
@@ -1135,14 +1152,14 @@ function PliSheetView({ session, remoteImages: remoteImagesProp = false, validat
     "separator",
     { label: "Transpose", onSelect: () => pasteClipboard({ transpose: true }) },
   ];
-  const wholeRowsSelected = spansRows(bounds);
-  const wholeColsSelected = spansColumns(bounds);
-  const rowCount = bounds.r2 - bounds.r1 + 1;
-  const colCount = bounds.c2 - bounds.c1 + 1;
+  const wholeRowsSelected = selectionRanges(selection).every(spansRows);
+  const wholeColsSelected = selectionRanges(selection).every(spansColumns);
+  const rowCount = runs("row").reduce((n, [a, b]) => n + b - a + 1, 0);
+  const colCount = runs("col").reduce((n, [a, b]) => n + b - a + 1, 0);
   /** Hide and unhide for the rows and columns of the selection (unhide only shows when the selection has hidden ones in it). */
   const hideItems = (): MenuEntry[] => {
-    const hiddenRows = hiddenIndexes(sheet, "row").some((r) => r >= bounds.r1 && r <= bounds.r2);
-    const hiddenCols = hiddenIndexes(sheet, "col").some((c) => c >= bounds.c1 && c <= bounds.c2);
+    const hiddenRows = hiddenIndexes(sheet, "row").some((r) => runs("row").some(([a, b]) => r >= a && r <= b));
+    const hiddenCols = hiddenIndexes(sheet, "col").some((c) => runs("col").some(([a, b]) => c >= a && c <= b));
     // A whole column selected has no rows to hide, and a whole row selected has no columns.
     return [
       ...(wholeColsSelected ? [] : [{ label: rowCount > 1 ? `Hide ${Math.min(rowCount, 10000)} rows` : "Hide row", disabled: readOnly, onSelect: () => hideHere("row", true) }]),

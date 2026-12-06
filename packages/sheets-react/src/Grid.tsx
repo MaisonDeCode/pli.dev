@@ -1902,13 +1902,16 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     }
     if (d.kind === "resize" && preview) {
       const chars = (d.axis === "col" ? colChars : rowPoints)(preview.px);
-      if (d.axis === "col") {
-        const picked = spansColumns(bounds) && d.index >= bounds.c1 && d.index <= bounds.c2 ? [bounds.c1, bounds.c2] : [d.index, d.index];
-        session.transact(Array.from({ length: Math.min(picked[1]! - picked[0]! + 1, 200) }, (_, i) => ({ type: "set_size" as const, sheet: sheet.id, axis: "col" as const, index: picked[0]! + i, size: chars })));
-      } else {
-        const picked = spansRows(bounds) && d.index >= bounds.r1 && d.index <= bounds.r2 ? [bounds.r1, bounds.r2] : [d.index, d.index];
-        session.transact(Array.from({ length: Math.min(picked[1]! - picked[0]! + 1, 500) }, (_, i) => ({ type: "set_size" as const, sheet: sheet.id, axis: "row" as const, index: picked[0]! + i, size: chars })));
-      }
+      // Dragging the edge of a selected column (or row) sizes every selected one, in every range, as Excel does.
+      const whole = ranges.filter((b) => (d.axis === "col" ? spansColumns(b) && d.index >= b.c1 && d.index <= b.c2 : spansRows(b) && d.index >= b.r1 && d.index <= b.r2));
+      const indexes = new Set<number>();
+      if (whole.length) {
+        for (const b of ranges) {
+          if (d.axis === "col" ? !spansColumns(b) : !spansRows(b)) continue;
+          for (let i = d.axis === "col" ? b.c1 : b.r1; i <= (d.axis === "col" ? b.c2 : b.r2) && indexes.size < (d.axis === "col" ? 200 : 500); i++) indexes.add(i);
+        }
+      } else indexes.add(d.index);
+      session.transact([...indexes].map((index) => ({ type: "set_size" as const, sheet: sheet.id, axis: d.axis, index, size: chars })));
       setPreview(null);
     } else if (d.kind === "move") {
       const t = moveTarget;
@@ -1956,7 +1959,7 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
     }
   };
 
-  const autofit = (col: number) => {
+  const autofitColumn = (col: number): number | null => {
     let widest = 0;
     let n = 0;
     for (const [address, cell] of Object.entries(sheet.cells)) {
@@ -1964,7 +1967,18 @@ export function Grid({ session, sheetId, revision, selection, onSelect: onSelect
       if (m[1] !== colName(col) || !hasContent(cell) || ++n > 3000) continue;
       widest = Math.max(widest, textWidth(session.display(sheet.id, address).text, fontOf(cell.s)) + 14);
     }
-    if (widest > 0) session.setColumnWidth(sheet.id, col, colChars(Math.min(600, Math.max(MIN_SIZE_PX * 3, widest))));
+    return widest > 0 ? colChars(Math.min(600, Math.max(MIN_SIZE_PX * 3, widest))) : null;
+  };
+  /** Fits the column to what is in it; when it is one of several selected columns, in any range, they are all fitted, each to its own contents. */
+  const autofit = (col: number) => {
+    const selected = ranges.some((b) => spansColumns(b) && col >= b.c1 && col <= b.c2);
+    const cols = new Set<number>([col]);
+    if (selected) for (const b of ranges) if (spansColumns(b)) for (let c = b.c1; c <= b.c2 && cols.size < 200; c++) cols.add(c);
+    const ops = [...cols].flatMap((c) => {
+      const size = autofitColumn(c);
+      return size === null ? [] : [{ type: "set_size" as const, sheet: sheet.id, axis: "col" as const, index: c, size }];
+    });
+    if (ops.length) session.transact(ops);
   };
 
   /** A finger on one of the touch handles: the round ones stretch the selection from its opposite corner, the square one fills. */
